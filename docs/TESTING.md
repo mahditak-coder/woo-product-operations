@@ -71,12 +71,20 @@ GitHub Actions workflow `.github/workflows/ci.yml` runs on pushes/PRs to `main`:
 * Quality job matrix **PHP 8.1 and PHP 8.3** on Ubuntu: composer install, `composer lint`, `composer test:unit`, `composer pot:check`, `composer build`, checksum verification, `unzip -t`, artifact upload.
 * Integration job **PHP 8.3 + MySQL 8.0**: downloads WordPress 7.2, installs/activates WooCommerce 11.3.2 via WP-CLI, creates `wcpm_stateful_test`, records versions in the job summary, runs integration and stateful suites against MySQL.
 
-> CI results for this release are recorded in `FINAL-AUTONOMOUS-EXECUTION-REPORT.md` at the repository parent; update this section with the run ID/URL after the first push if a distributed copy needs the exact link.
+### Executed CI run — 2026-12-25 (PR #1, head `9e2a244`)
+
+Run [51730251234](https://github.com/mahditak-coder/woo-product-operations/actions/runs/51730251234) — **conclusion: success** (all three jobs pass):
+
+| Job | Environment | Result |
+|---|---|---|
+| Lint, unit tests and package (PHP 8.1) | PHP 8.1.34, Ubuntu | PASS — lint/PHPCS, unit 18 tests / 154 assertions, POT 444 strings, deterministic build 26 files (106,822 bytes) |
+| Lint, unit tests and package (PHP 8.3) | PHP 8.3.38, Ubuntu | PASS — lint/PHPCS, unit 18 tests / 154 assertions, POT 444 strings, deterministic build 26 files (106,822 bytes) |
+| WordPress integration and stateful tests | PHP 8.3.38, WordPress 7.2, WooCommerce 11.3.2, MySQL 8.0 | PASS — integration 29 tests / 735 assertions, stateful 7 tests / 275 assertions |
 
 ## Explicit limitations (not falsely claimed as tested)
 
 * **HPOS**: compatibility is declared (`custom_order_tables`) and the plugin does not touch orders, but a real site with HPOS enabled vs disabled was **not separately executed** in this environment; only the default WooCommerce runtime was tested.
-* **PHP 8.1 / 8.3 locally**: local execution used PHP 8.5.14 only. Coverage on PHP 8.1/8.3 depends on the GitHub Actions matrix (and MySQL 8.0 instead of MariaDB 13.1.2). See CI section/report for actual results.
+* **PHP/DB matrix**: locally only PHP 8.5.14 + MariaDB 13.1.2 were used. PHP 8.1.34 and 8.3.38 are verified by CI for lint/unit/POT/build; WordPress integration + stateful suites ran on PHP 8.3.38 + MySQL 8.0 (not separately on PHP 8.1 or MariaDB in CI).
 * **Minimum versions**: WordPress 7.2 and WooCommerce 11.3.2 were exercised; older versions below declared minimums were not tested.
 * **Browser/E2E**: no browser automation, visual regression or real click-through test was executed. JS is syntax-checked only; admin behavior is covered by PHPUnit HTML/endpoint assertions including escaping and JS-dependent data attributes/nonces.
 * **Concurrency/load**: lease claim, expired lease recovery, per-target lock contention branch and chunk scheduling are unit/integration tested in a single process with simulated lease states; a multi-process stress/concurrency benchmark and large-scale (100k products) performance test were not executed. Indexes exist for the main query paths, but no EXPLAIN/benchmark was recorded.
