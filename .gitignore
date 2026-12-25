@@ -1,0 +1,14 @@
+.phpunit.cache/
+.phpunit.cache-integration/
+.phpunit.result.cache
+/vendor/
+/node_modules/
+/build/
+/dist/
+*.zip
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+.phpunit.cache-stateful/

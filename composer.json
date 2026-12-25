@@ -1,0 +1,37 @@
+{
+    "name": "mahditak-coder/woo-product-operations-development",
+    "description": "Development dependencies and quality tooling for WooCommerce Product Operations Manager (not part of the runtime plugin package).",
+    "type": "project",
+    "license": "GPL-2.0-or-later",
+    "require-dev": {
+        "php-stubs/woocommerce-stubs": "^11.3",
+        "phpunit/phpunit": "^10.5",
+        "wp-coding-standards/wpcs": "^3.1",
+        "wp-phpunit/wp-phpunit": "^7.2",
+        "yoast/phpunit-polyfills": "^2.0.5"
+    },
+    "scripts": {
+        "lint": "bash bin/lint.sh",
+        "test:unit": "phpunit --configuration phpunit.xml.dist",
+        "test:integration": "phpunit --configuration phpunit-integration.xml.dist",
+        "test:stateful": "phpunit --configuration phpunit-stateful.xml.dist",
+        "pot": "php bin/build-pot.php",
+        "pot:check": "php bin/build-pot.php --check",
+        "build": "bash bin/build-plugin.sh",
+        "check": [
+            "@lint",
+            "@pot:check",
+            "@test:unit",
+            "@build"
+        ]
+    },
+    "config": {
+        "allow-plugins": {
+            "dealerdirect/phpcodesniffer-composer-installer": true
+        },
+        "platform": {
+            "php": "8.1.0"
+        },
+        "sort-packages": true
+    }
+}

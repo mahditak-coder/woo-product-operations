@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Lint, unit tests and package (PHP ${{ matrix.php }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:v2
+          coverage: none
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Lint (PHP, JavaScript, focused WPCS)
+        run: composer lint
+      - name: PHPUnit unit tests
+        run: composer test:unit
+      - name: POT freshness check
+        run: composer pot:check
+      - name: Build deterministic runtime-only package
+        run: composer build
+      - name: Verify release archive
+        run: |
+          VERSION="$(php -r '$s = file_get_contents("woo-product-operations.php"); preg_match("/^\\s*\\*\\s*Version:\\s*(\\S+)/m", $s, $m); echo $m[1] ?? "";')"
+          ZIP="build/woo-product-operations-${VERSION}.zip"
+          test -f "$ZIP"
+          test -f "${ZIP}.sha256"
+          (cd build && sha256sum -c "woo-product-operations-${VERSION}.zip.sha256")
+          unzip -t "$ZIP"
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-php-${{ matrix.php }}
+          path: |
+            build/woo-product-operations-*.zip
+            build/woo-product-operations-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 7
+
+  integration:
+    name: WordPress integration and stateful tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: wcpm_phpunit_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, mbstring, intl, curl, gd, zip, sodium
+          tools: composer:v2, wp-cli
+          coverage: none
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Prepare WordPress and WooCommerce
+        run: |
+          mkdir wp && cd wp
+          wp core download --version=7.2
+          wp config create --dbname=wcpm_phpunit_test --dbuser=root --dbpass=root --dbhost=127.0.0.1 --skip-check
+          wp core install --url=http://127.0.0.1:8099 --title=WCPM --admin_user=admin --admin_password=admin --admin_email=test@example.com --skip-email
+          wp plugin install woocommerce --version=11.3.2 --activate
+      - name: Create stateful test database
+        run: |
+          php -r '$m = new mysqli("127.0.0.1", "root", "root", "", 3306); if ($m->connect_errno) { fwrite(STDERR, $m->connect_error); exit(1); } if (!$m->query("CREATE DATABASE IF NOT EXISTS wcpm_stateful_test")) { fwrite(STDERR, $m->error); exit(1); }'
+      - name: Record test environment
+        run: |
+          {
+            echo "### Test environment"
+            echo "| Component | Version |"
+            echo "|---|---|"
+            echo "| PHP | $(php -r 'echo PHP_VERSION;') |"
+            echo "| WordPress | $(wp core version --path=wp) |"
+            echo "| WooCommerce | $(wp plugin get woocommerce --field=version --path=wp) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: PHPUnit integration
+        env:
+          WCPM_TEST_WP_CORE_DIR: ${{ github.workspace }}/wp
+          WCPM_TEST_DB_NAME: wcpm_phpunit_test
+          WCPM_TEST_DB_USER: root
+          WCPM_TEST_DB_PASSWORD: root
+          WCPM_TEST_DB_HOST: 127.0.0.1:3306
+        run: composer test:integration
+      - name: PHPUnit stateful (migration and uninstall)
+        env:
+          WCPM_TEST_WP_CORE_DIR: ${{ github.workspace }}/wp
+          WCPM_TEST_DB_NAME: wcpm_stateful_test
+          WCPM_TEST_DB_USER: root
+          WCPM_TEST_DB_PASSWORD: root
+          WCPM_TEST_DB_HOST: 127.0.0.1:3306
+        run: composer test:stateful
