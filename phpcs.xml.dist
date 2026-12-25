@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<ruleset name="WooCommerce Product Operations Manager Focused">
+    <description>Focused security, escaping and i18n checks for the runtime plugin code.</description>
+
+    <file>woo-product-operations.php</file>
+    <file>uninstall.php</file>
+    <file>includes</file>
+
+    <arg name="extensions" value="php"/>
+    <arg value="sp"/>
+
+    <rule ref="WordPress.Security.SafeRedirect"/>
+    <rule ref="WordPress.Security.PluginMenuSlug"/>
+    <rule ref="WordPress.Security.EscapeOutput"/>
+    <rule ref="WordPress.PHP.DontExtract"/>
+    <rule ref="WordPress.PHP.DiscouragedPHPFunctions"/>
+    <rule ref="WordPress.PHP.StrictInArray"/>
+    <rule ref="WordPress.WP.GlobalVariablesOverride"/>
+    <rule ref="WordPress.WP.DiscouragedFunctions"/>
+    <rule ref="WordPress.WP.I18n">
+        <properties>
+            <property name="text_domain" type="array">
+                <element value="woo-product-operations"/>
+            </property>
+        </properties>
+    </rule>
+    <rule ref="Generic.PHP.ForbiddenFunctions"/>
+    <rule ref="Generic.Files.LineEndings"/>
+</ruleset>
