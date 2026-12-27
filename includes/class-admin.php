@@ -194,6 +194,125 @@ final class Admin
     }
 
     /**
+     * Collects product IDs from checkboxes/textarea and, when the
+     * "select all matching filter" option is enabled, from the active
+     * product-list filter (search, type, category).
+     *
+     * @param array<string, mixed> $source
+     * @return array<int, int>
+     */
+    public static function collectSelectedIds(array $source): array
+    {
+        $ids = self::collectProductIds($source);
+        if (empty($source['select_all_filtered'])) {
+            return $ids;
+        }
+        $filtered = Products::idsForFilters([
+            'search' => self::scalarInput($source, 'filter_s'),
+            'type' => self::scalarInput($source, 'filter_type', 'all'),
+            'cat' => self::scalarInput($source, 'filter_cat', '0'),
+        ], Products::MAX_SELECTION + 1);
+        return array_values(array_unique(array_merge($ids, $filtered)));
+    }
+
+    /**
+     * Renders a product category dropdown for the product-list filter bar.
+     */
+    public static function categoryDropdown(int $selected = 0, string $name = 'cat', string $id = 'wcpm-filter-cat'): void
+    {
+        $terms = [];
+        if (function_exists('get_terms')) {
+            $raw = get_terms(['taxonomy' => 'product_cat', 'hide_empty' => false, 'number' => 500]);
+            if (is_array($raw)) {
+                $terms = $raw;
+            }
+        }
+        echo '<label for="' . esc_attr($id) . '">' . esc_html__('دسته‌بندی', 'woo-product-operations') . '</label> ';
+        echo '<select id="' . esc_attr($id) . '" name="' . esc_attr($name) . '">';
+        echo '<option value="0">' . esc_html__('همه دسته‌ها', 'woo-product-operations') . '</option>';
+        foreach ($terms as $term) {
+            if (!is_object($term) || !isset($term->term_id, $term->name)) {
+                continue;
+            }
+            echo '<option value="' . esc_attr((string) (int) $term->term_id) . '"' . selected($selected, (int) $term->term_id, false) . '>' . esc_html((string) $term->name) . '</option>';
+        }
+        echo '</select> ';
+    }
+
+    /**
+     * Hidden filter values plus the "select all matching filter" checkbox
+     * rendered inside the bulk/campaign POST forms.
+     */
+    public static function filterSelectionFields(string $search, string $type, int $cat): void
+    {
+        echo '<input type="hidden" name="filter_s" value="' . esc_attr($search) . '">';
+        echo '<input type="hidden" name="filter_type" value="' . esc_attr($type) . '">';
+        echo '<input type="hidden" name="filter_cat" value="' . esc_attr((string) $cat) . '">';
+        echo '<p class="wcpm-filter-all"><label><input type="checkbox" name="select_all_filtered" value="1"> ' . esc_html__('همه محصولات مطابق فیلتر فعلی انتخاب شوند (حداکثر ۵۰۰ محصول؛ محصول متغیر به همه تنوع‌ها اعمال می‌شود)', 'woo-product-operations') . '</label></p>';
+    }
+
+    /**
+     * Returns an error message when the current user may not apply the
+     * requested percent decrease (cap configured in settings; administrators
+     * with the restore capability are never capped).
+     *
+     * @param array<string, mixed> $ruleInput
+     */
+    public static function percentCapError(array $ruleInput): ?string
+    {
+        if (current_user_can(self::CAP_RESTORE)) {
+            return null;
+        }
+        $mode = isset($ruleInput['mode']) && is_scalar($ruleInput['mode']) ? (string) $ruleInput['mode'] : '';
+        if ($mode !== 'percent_decrease') {
+            return null;
+        }
+        $cap = (float) get_option(Install::OPTION_MAX_PERCENT, '0');
+        $amount = isset($ruleInput['amount']) && is_scalar($ruleInput['amount']) ? (float) $ruleInput['amount'] : 0.0;
+        if ($cap > 0 && $amount > $cap) {
+            return sprintf(
+                /* translators: %s: allowed percent value. */
+                __('سقف کاهش درصدی مجاز برای نقش شما %s٪ است؛ برای این تغییر با مدیر فروشگاه هماهنگ کنید.', 'woo-product-operations'),
+                rtrim(rtrim(number_format($cap, 2, '.', ''), '0'), '.')
+            );
+        }
+        return null;
+    }
+
+    /**
+     * Converts Latin digits to Persian digits for display.
+     */
+    public static function faDigits(string $text): string
+    {
+        return strtr($text, [
+            '0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴',
+            '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹',
+        ]);
+    }
+
+    /**
+     * Formats a price value with the store currency, thousand separators and
+     * Persian digits for display only (stored/CSV values stay raw).
+     *
+     * @param mixed $raw
+     */
+    public static function money($raw): string
+    {
+        if ($raw === null || $raw === '' || !is_scalar($raw) || !is_numeric((string) $raw)) {
+            return '—';
+        }
+        $amount = (float) $raw;
+        if (function_exists('wc_price')) {
+            $formatted = html_entity_decode(wp_strip_all_tags((string) wc_price($amount)), ENT_QUOTES, 'UTF-8');
+            $formatted = trim(preg_replace('/\s+/u', ' ', $formatted) ?? $formatted);
+        } else {
+            $decimals = function_exists('wc_get_price_decimals') ? (int) wc_get_price_decimals() : 2;
+            $formatted = number_format($amount, $decimals, '.', ',');
+        }
+        return self::faDigits($formatted);
+    }
+
+    /**
      * Reads the shared rule inputs from a request array.
      *
      * @param array<string, mixed> $source
@@ -244,7 +363,7 @@ final class Admin
 
     public static function statCard(string $label, string $value, string $hint = ''): void
     {
-        echo '<div class="wcpm-card"><span class="wcpm-card-label">' . esc_html($label) . '</span><strong class="wcpm-card-value">' . esc_html($value) . '</strong>';
+        echo '<div class="wcpm-card"><span class="wcpm-card-label">' . esc_html($label) . '</span><strong class="wcpm-card-value">' . esc_html(self::faDigits($value)) . '</strong>';
         if ($hint !== '') {
             echo '<span class="wcpm-card-hint">' . esc_html($hint) . '</span>';
         }
@@ -345,7 +464,7 @@ final class Admin
             return;
         }
         /* translators: %d: total number of items. */
-        echo '<div class="tablenav"><div class="tablenav-pages"><span class="displaying-num">' . esc_html(sprintf(__('%d مورد', 'woo-product-operations'), $total)) . '</span> ';
+        echo '<div class="tablenav"><div class="tablenav-pages"><span class="displaying-num">' . esc_html(self::faDigits(sprintf(__('%d مورد', 'woo-product-operations'), $total))) . '</span> ';
         echo wp_kses_post((string) paginate_links([
             'base' => add_query_arg(array_merge($args, [$pageParam => '%#%']), admin_url('admin.php')),
             'format' => '',
@@ -363,7 +482,7 @@ final class Admin
      *
      * @param array{items:array<int, array<string, mixed>>, total:int, pages:int, page:int} $result
      */
-    public static function renderProductPicker(array $result, string $pageSlug, string $filterSearch, string $filterType): void
+    public static function renderProductPicker(array $result, string $pageSlug, string $filterSearch, string $filterType, int $filterCat = 0): void
     {
         echo '<div class="wcpm-table-wrap"><table class="widefat striped wcpm-table"><thead><tr>';
         echo '<th class="check-column"><input type="checkbox" data-wcpm-check-all aria-label="' . esc_attr__('انتخاب همه', 'woo-product-operations') . '"></th>';
@@ -378,20 +497,24 @@ final class Admin
             $type = (string) ($item['type'] ?? '');
             $typeLabel = $type === 'variable' ? __('متغیر', 'woo-product-operations') : __('ساده', 'woo-product-operations');
             echo '<tr>';
-            echo '<th scope="row" class="check-column"><input type="checkbox" name="product_ids[]" data-wcpm-row-check value="' . esc_attr((string) $id) . '"></th>';
+            echo '<th scope="row" class="check-column"><input type="checkbox" name="product_ids[]" data-wcpm-row-check value="' . esc_attr((string) $id) . '" aria-label="' . esc_attr(sprintf(/* translators: 1: product name, 2: product ID. */ __('انتخاب محصول %1$s (#%2$d)', 'woo-product-operations'), (string) ($item['name'] ?? ''), $id)) . '"></th>';
             echo '<td><strong>' . esc_html((string) ($item['name'] ?? '')) . '</strong><br><small>#' . esc_html((string) $id) . ((string) ($item['sku'] ?? '') !== '' ? ' · ' . esc_html__('SKU:', 'woo-product-operations') . ' ' . esc_html((string) $item['sku']) : '') . '</small></td>';
             echo '<td>' . esc_html($typeLabel) . ($type === 'variable' ? '<br><small>' . esc_html__('همه تنوع‌ها اعمال می‌شوند', 'woo-product-operations') . '</small>' : '') . '</td>';
-            echo '<td dir="ltr">' . esc_html(Pricing::normalizePrice((string) ($item['regular_price'] ?? ''), $decimals) ?: '—') . '</td>';
-            echo '<td dir="ltr">' . esc_html(Pricing::normalizePrice((string) ($item['sale_price'] ?? ''), $decimals) ?: '—') . '</td>';
-            echo '<td>' . esc_html((string) (int) ($item['variations'] ?? 0)) . '</td>';
+            echo '<td>' . esc_html(self::money(Pricing::normalizePrice((string) ($item['regular_price'] ?? ''), $decimals))) . '</td>';
+            echo '<td>' . esc_html(self::money(Pricing::normalizePrice((string) ($item['sale_price'] ?? ''), $decimals))) . '</td>';
+            echo '<td>' . esc_html(self::faDigits((string) (int) ($item['variations'] ?? 0))) . '</td>';
             echo '</tr>';
         }
         echo '</tbody></table></div>';
-        self::renderPagination($result['page'], $result['pages'], $result['total'], [
+        $pageArgs = [
             'page' => $pageSlug,
             's' => $filterSearch,
             'type' => $filterType,
-        ]);
+        ];
+        if ($filterCat > 0) {
+            $pageArgs['cat'] = $filterCat;
+        }
+        self::renderPagination($result['page'], $result['pages'], $result['total'], $pageArgs);
     }
 
     /**

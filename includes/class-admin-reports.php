@@ -24,7 +24,58 @@ final class Admin_Reports
     public static function registerHooks(): void
     {
         add_action('admin_post_wcpm_export_operations', [self::class, 'handleExport']);
+        add_action('admin_post_wcpm_restore_operation', [self::class, 'handleRestoreOperation']);
         add_action('wp_ajax_wcpm_operation_status', [self::class, 'ajaxOperationStatus']);
+    }
+
+    /**
+     * One-click restore of a finished bulk/restore operation: builds the safe
+     * restore preview from the history rows of that operation and shows it on
+     * the history page (no price is changed until the preview is confirmed).
+     */
+    public static function handleRestoreOperation(): void
+    {
+        Admin::guardPost(Admin::CAP_RESTORE, 'wcpm_restore_operation');
+        $operationId = max(0, (int) Admin::scalarInput($_POST, 'operation_id'));
+        $redirect = ['operation_id' => $operationId];
+        if (empty($_POST['confirm_restore_op'])) {
+            Admin::flash('error', __('برای بازگردانی این عملیات باید کادر تأیید صریح را علامت بزنید.', 'woo-product-operations'));
+            Admin::redirect('wcpm-reports', $redirect);
+        }
+        $operation = Operations::get($operationId);
+        if (!$operation) {
+            Admin::flash('error', __('عملیات انتخابی پیدا نشد.', 'woo-product-operations'));
+            Admin::redirect('wcpm-reports');
+        }
+        if (!in_array((string) $operation->type, ['bulk_price', 'restore'], true)) {
+            Admin::flash('error', __('بازگردانی کمپین‌ها از صفحه کمپین‌ها با توقف/پایان انجام می‌شود.', 'woo-product-operations'));
+            Admin::redirect('wcpm-reports', $redirect);
+        }
+        if (in_array((string) $operation->status, Operations::ACTIVE_STATUSES, true)) {
+            Admin::flash('error', __('این عملیات هنوز در حال اجراست؛ پس از پایان آن دوباره تلاش کنید.', 'woo-product-operations'));
+            Admin::redirect('wcpm-reports', $redirect);
+        }
+        $historyIds = History::idsForOperation($operationId, 100);
+        if ($historyIds === []) {
+            Admin::flash('error', __('برای این عملیات تغییر قیمت قابل بازگردانی ثبت نشده است.', 'woo-product-operations'));
+            Admin::redirect('wcpm-reports', $redirect);
+        }
+        $plan = Operations::buildRestorePlan($historyIds);
+        if (empty($plan['ok'])) {
+            Admin::flash('error', (string) ($plan['error'] ?? __('ساخت پیش‌نمایش بازگردانی ناموفق بود.', 'woo-product-operations')));
+            Admin::redirect('wcpm-reports', $redirect);
+        }
+        set_transient(Admin_History::RESTORE_PREFIX . get_current_user_id(), [
+            'token' => wp_generate_password(32, false, false),
+            'plan' => $plan,
+            'created_at' => time(),
+        ], 300);
+        $message = __('پیش‌نمایش بازگردانی این عملیات آماده شد؛ آن را در صفحه تاریخچه بررسی و سپس تأیید کنید. هنوز هیچ قیمتی تغییر نکرده است.', 'woo-product-operations');
+        if (count($historyIds) >= 100) {
+            $message .= ' ' . __('توجه: فقط ۱۰۰ ردیف آخر این عملیات در این پیش‌نمایش بررسی شد.', 'woo-product-operations');
+        }
+        Admin::flash(count($historyIds) >= 100 ? 'warning' : 'success', $message);
+        Admin::redirect('wcpm-history', ['restore' => '1']);
     }
 
     public static function handleExport(): void
@@ -323,7 +374,7 @@ final class Admin_Reports
         $counts = Operations::dashboardCounts();
         Admin::pageHeader(
             __('گزارش عملیات', 'woo-product-operations'),
-            __('وضعیت عملیات قیمت‌گذاری گروهی، کمپین و بازگردانی با پیشرفت دسته‌ای، نتایج هر قلم (قبل/بعد)، خطاها و خروجی CSV امن. عملیات‌ها با Lease/Cursor از طریق Action Scheduler ادامه می‌یابند و درخواست عادی پردازش سنگین انجام نمی‌دهد.', 'woo-product-operations')
+            __('وضعیت عملیات قیمت‌گذاری گروهی، کمپین و بازگردانی را اینجا ببینید: پیشرفت، نتیجه هر قلم (قبل/بعد)، خطاها و خروجی CSV امن. عملیات‌ها در پس‌زمینه و به‌صورت دسته‌ای اجرا می‌شوند تا صفحه کند نشود.', 'woo-product-operations')
         );
         if (!Plugin::asAvailable()) {
             echo '<div class="notice notice-warning"><p>' . esc_html__('Action Scheduler در دسترس نیست؛ عملیات جدید ایجاد نمی‌شود.', 'woo-product-operations') . '</p></div>';
@@ -369,11 +420,11 @@ final class Admin_Reports
         $countsMap = self::countsForOperations($ids);
 
         echo '<section class="wcpm-panel"><h2>' . esc_html__('فهرست عملیات', 'woo-product-operations') . '</h2>';
-        echo '<p class="wcpm-meta">' . esc_html(sprintf(
+        echo '<p class="wcpm-meta">' . esc_html(Admin::faDigits(sprintf(
             /* translators: %d: total matching operations. */
             __('%d عملیات مطابق فیلتر پیدا شد.', 'woo-product-operations'),
             (int) $result['total']
-        )) . '</p>';
+        ))) . '</p>';
         echo '<div class="wcpm-table-wrap"><table class="widefat striped wcpm-table"><thead><tr>';
         echo '<th>#</th><th>' . esc_html__('نوع', 'woo-product-operations') . '</th><th>' . esc_html__('وضعیت', 'woo-product-operations') . '</th><th>' . esc_html__('پیشرفت', 'woo-product-operations') . '</th><th>' . esc_html__('نتایج اقلام', 'woo-product-operations') . '</th><th>' . esc_html__('ایجادکننده', 'woo-product-operations') . '</th><th>' . esc_html__('ایجاد (فروشگاه / UTC)', 'woo-product-operations') . '</th><th>' . esc_html__('پایان (UTC)', 'woo-product-operations') . '</th><th>' . esc_html__('اقدام', 'woo-product-operations') . '</th>';
         echo '</tr></thead><tbody>';
@@ -387,15 +438,15 @@ final class Admin_Reports
             echo '<td>' . esc_html((string) $id) . '</td>';
             echo '<td>' . esc_html(Operations::typeLabel((string) $operation->type)) . '</td>';
             echo '<td>' . wp_kses_post(Admin::operationBadge((string) $operation->status)) . '</td>';
-            echo '<td dir="ltr">' . esc_html((string) (int) $operation->processed . ' / ' . (string) (int) $operation->total) . '<br><small>' . esc_html__('در انتظار:', 'woo-product-operations') . ' ' . esc_html((string) $c['pending']) . '</small></td>';
-            echo '<td><small dir="ltr">' . esc_html(sprintf(
+            echo '<td><span dir="ltr">' . esc_html((string) (int) $operation->processed . ' / ' . (string) (int) $operation->total) . '</span><br><small>' . esc_html__('در انتظار:', 'woo-product-operations') . ' ' . esc_html(Admin::faDigits((string) $c['pending'])) . '</small></td>';
+            echo '<td><small>' . esc_html(Admin::faDigits(sprintf(
                 /* translators: 1: applied/restored count, 2: skipped count, 3: conflict count, 4: failed count. */
                 __('موفق %1$d · رد %2$d · تعارض %3$d · ناموفق %4$d', 'woo-product-operations'),
                 (int) ($c['applied'] + $c['restored']),
                 (int) $c['skipped'],
                 (int) $c['conflict'],
                 (int) $c['failed']
-            )) . '</small></td>';
+            ))) . '</small></td>';
             echo '<td>' . esc_html(History::actorLabel((int) $operation->created_by)) . '</td>';
             echo '<td dir="ltr">' . esc_html(Schedule::formatForStore((string) $operation->created_at)) . '<br><small>' . esc_html((string) $operation->created_at) . '</small></td>';
             echo '<td dir="ltr">' . esc_html((string) ($operation->finished_at ?? '—')) . '</td>';
@@ -440,7 +491,7 @@ final class Admin_Reports
             $operationId,
             Operations::typeLabel((string) $operation->type)
         )) . '</h2>';
-        echo '<p class="wcpm-meta">' . wp_kses_post(Admin::operationBadge($status)) . ' <span data-wcpm-operation-status-text>' . esc_html(Operations::statusLabel($status)) . '</span></p>';
+        echo '<p class="wcpm-meta">' . wp_kses_post(Admin::operationBadge($status)) . ' <span data-wcpm-operation-status-text aria-live="polite" aria-atomic="true">' . esc_html(Operations::statusLabel($status)) . '</span></p>';
         echo '<div class="wcpm-cards">';
         Admin::statCard(__('کل موارد', 'woo-product-operations'), (string) (int) $counts['total']);
         Admin::statCard(__('در انتظار', 'woo-product-operations'), (string) (int) $counts['pending']);
@@ -468,7 +519,20 @@ final class Admin_Reports
             echo '<div class="notice notice-error inline"><p>' . esc_html($error) . '</p></div>';
         }
         if ($isActive) {
-            echo '<p class="wcpm-muted" data-wcpm-operation-poll="1">' . esc_html__('این عملیات به‌صورت دسته‌ای در پس‌زمینه اجرا می‌شود و وضعیت آن در همین صفحه به‌روزرسانی می‌شود. در صورت قطع اجرای قبلی، بازیاب زمان‌بند Action Scheduler آن را با Cursor/Lease ادامه می‌دهد و پردازش سنگین در درخواست عادی انجام نمی‌شود.', 'woo-product-operations') . '</p>';
+            echo '<p class="wcpm-muted" data-wcpm-operation-poll="1">' . esc_html__('این عملیات در پس‌زمینه و به‌صورت دسته‌ای اجرا می‌شود و وضعیت آن در همین صفحه به‌روزرسانی می‌شود. اگر اجرای قبلی قطع شود، زمان‌بند وردپرس آن را از همان‌جا ادامه می‌دهد و صفحه کند نمی‌شود.', 'woo-product-operations') . '</p>';
+        }
+        if (current_user_can(Admin::CAP_RESTORE)
+            && !$isActive
+            && in_array((string) $operation->type, ['bulk_price', 'restore'], true)
+            && ((int) $counts['applied'] + (int) $counts['restored']) > 0) {
+            echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="wcpm-inline-form wcpm-apply-form">';
+            echo '<input type="hidden" name="action" value="wcpm_restore_operation">';
+            echo '<input type="hidden" name="operation_id" value="' . esc_attr((string) $operationId) . '">';
+            Admin::nonceField('wcpm_restore_operation');
+            echo '<label class="wcpm-confirm-line"><input type="checkbox" name="confirm_restore_op" value="1" required> ' . esc_html__('تأیید می‌کنم قیمت‌های اعمال‌شده این عملیات (فقط در صورت عدم تغییر جدید) برگردانده شوند.', 'woo-product-operations') . '</label> ';
+            echo '<button class="button" type="submit" data-confirm="' . esc_attr__('پیش‌نمایش بازگردانی همه تغییرات این عملیات ساخته شود؟', 'woo-product-operations') . '">' . esc_html__('بازگردانی همه تغییرات این عملیات (با پیش‌نمایش امن)', 'woo-product-operations') . '</button>';
+            echo '</form>';
+            echo '<p class="wcpm-muted">' . esc_html__('ابتدا پیش‌نمایش امن در صفحه تاریخچه ساخته می‌شود؛ هیچ قیمتی تا تأیید نهایی تغییر نمی‌کند و قیمت‌های تغییرکرده بعدی حفظ می‌شوند.', 'woo-product-operations') . '</p>';
         }
         echo '</section>';
 
@@ -514,11 +578,11 @@ final class Admin_Reports
             echo '<td>' . esc_html((string) (int) $item->id) . '</td>';
             echo '<td><strong>' . esc_html(Products::label($productId, $variationId)) . '</strong><br><small dir="ltr">#' . esc_html((string) $productId) . ($variationId > 0 ? ' / #' . esc_html((string) $variationId) : '') . '</small></td>';
             echo '<td>' . esc_html(Pricing::fieldLabel($field)) . '</td>';
-            echo '<td dir="ltr">' . esc_html($oldValue !== '' ? $oldValue : '—') . '</td>';
-            echo '<td dir="ltr"><strong>' . esc_html($newValue !== '' ? $newValue : '—') . '</strong></td>';
+            echo '<td>' . esc_html(Admin::money($oldValue)) . '</td>';
+            echo '<td><strong>' . esc_html(Admin::money($newValue)) . '</strong></td>';
             echo '<td>' . wp_kses_post(Admin::itemBadge((string) $item->item_status)) . '</td>';
             echo '<td><small class="wcpm-error-text">' . esc_html(Operations::cleanError((string) ($item->error ?? ''))) . '</small></td>';
-            echo '<td dir="ltr"><small>A: ' . esc_html((string) ($item->applied_at ?? '—')) . '<br>R: ' . esc_html((string) ($item->restored_at ?? '—')) . '</small></td>';
+            echo '<td><small>' . esc_html__('اعمال:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html((string) ($item->applied_at ?? '—')) . '</span><br>' . esc_html__('بازگردانی:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html((string) ($item->restored_at ?? '—')) . '</span></small></td>';
             echo '</tr>';
         }
         echo '</tbody></table></div>';

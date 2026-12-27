@@ -29,7 +29,7 @@ For Administrators (`wcpm_restore_prices`) the Dashboard also contains:
 
 Requires `wcpm_manage_pricing`.
 
-1. Select products with the filterable product table (simple and variable products), the AJAX quick search (name/SKU/ID) or by typing/commas-separating IDs. All selection methods are combined; at most 500 product IDs per plan. Selecting a variable product expands all of its variations; individual variation IDs can also be entered.
+1. Select products with the filterable product table (search, type, **category**; simple and variable products), the AJAX quick search (name/SKU/ID) or by typing/commas-separating IDs. To work on a whole category or filtered result, tick **«همه محصولات مطابق فیلتر فعلی انتخاب شوند»** (up to 500 products; expanded variation targets are capped at 5,000). All selection methods are combined. Selecting a variable product expands all of its variations; individual variation IDs can also be entered.
 2. Choose the price field (`regular_price` or `sale_price`), method (`percent_increase`, `percent_decrease`, `fixed_increase`, `fixed_decrease`, `set`) and amount. Prices are rounded with the store currency decimals. Sale price must be lower than regular price. Invalid values or unchanged results are shown as skipped, never silently applied.
 3. Click **ساخت پیش‌نمایش (بدون تغییر قیمت)**. Preview is stored per-user for 5 minutes with a one-time token and shows before/after values and the status of every item (`pending`, `skipped`, `conflict`, `failed`). No price changes occur during preview.
 4. Review the preview, then **تأیید و اجرای عملیات گروهی**. The token/plan expires after 5 minutes or after use. The operation is queued asynchronously and you are taken to its report page.
@@ -44,8 +44,8 @@ Safety rules:
 
 Requires `wcpm_manage_campaigns`.
 
-1. Fill the campaign name (max 190 chars), optional description (max 2000), rule (same fields/methods as bulk), start and end date-times in the **store timezone** (shown in the form), and select products like in Bulk Pricing.
-2. Click preview. Times are converted with `wp_timezone()` and stored in UTC. Past start times are clamped to now; end must be in the future and after start; nonexistent local times in a DST gap are rejected.
+1. Fill the campaign name (max 190 chars), optional description (max 2000), rule (same fields/methods as bulk), start and end date-times in the **store timezone** — either Gregorian (`datetime-local`) or **Jalali** (`1405/10/06 20:30`, Persian digits accepted; the Jalali field wins when filled) — and select products like in Bulk Pricing (including the category filter and «همه محصولات مطابق فیلتر فعلی» option).
+2. Click preview. Times are converted with `wp_timezone()` and stored in UTC. Past start times are clamped to now; end must be in the future and after start; nonexistent local times in a DST gap (or invalid Jalali dates) are rejected. The preview shows Gregorian, UTC and Jalali ranges.
 3. Preview reports `pending`/`skipped`/`conflict`/`failed` items and is available for 5 minutes with a one-time token.
 4. If the preview contains **any conflict**, creating the campaign is refused. Conflicts include another scheduled campaign whose window overlaps, any running/paused/needs-review campaign on the same product, or an active/pending operation on the same product. Campaigns can never be stacked on the same product target. Conflicts are also re-checked when creating the campaign.
 5. **تأیید و زمان‌بندی کمپین** creates a `scheduled` campaign and schedules start and end actions in Action Scheduler group `wcpm`.
@@ -59,7 +59,7 @@ Campaign statuses: `scheduled`, `running`, `paused`, `completed`, `canceled`, `n
 Requires `wcpm_manage_pricing` to view/export. Restoring requires `wcpm_restore_prices`.
 
 * Every applied price change writes a history row with: old value, new value, exact UTC time, actor user ID (0 = system, e.g. a campaign), source (`bulk`, `campaign`, `restore`, `legacy_import`), operation ID, campaign ID and restore linkage (`restore_of_id`).
-* Filters: text search (product name or ID), product ID, field, source, actor ID, operation ID, campaign ID and store-local date range (validated and converted to UTC boundaries). Table is paginated; ordering is newest first.
+* Filters: text search (product name or ID), product ID, field, source, actor ID, operation ID, campaign ID and store-local date range — entered as Jalali (`1405/10/06`) or Gregorian (`2026-12-27`), validated and converted to UTC boundaries. Table is paginated; ordering is newest first; each row shows store time, Jalali time and UTC.
 * **CSV export**: safe CSV of all matching rows up to 10,000 rows, protecting against spreadsheet formula injection (`= + - @`, tab/CR, BOM) and NUL bytes.
 * **Restore** (Administrator only):
   1. Select one or more history rows (max 100) and click restore preview.
@@ -72,17 +72,18 @@ Requires `wcpm_manage_pricing`.
 
 * Summary table of operations with filters by type (`bulk_price`, `campaign_apply`, `campaign_end`, `restore`) and status (`pending`, `running`, `paused`, `completed`, `partial`, `failed`, `canceled`, `needs_review`), item result counts, creator, timestamps, pagination and safe CSV export.
 * Operation detail view: per-item before/after, item status (`pending`, `applied`, `restored`, `skipped`, `conflict`, `failed`), error, timestamps and item filter; safe CSV export of items (up to 10,000 rows); safe AJAX status polling with nonce/capability and a minimal escaped payload.
+* **One-click restore**: a finished bulk/restore operation with applied items shows «بازگردانی همه تغییرات این عملیات (با پیش‌نمایش امن)» for Administrators. It builds the standard restore preview (up to the last 100 history rows of that operation) on the History page; nothing changes until the preview is confirmed, and newer prices are still protected as conflicts. Campaign operations are restored from the Campaigns page (stop/end).
 * Operation statuses reflect the terminal outcome: all succeeded → `completed`; some succeeded with conflict/failure → `partial`; only failures → `failed`; only conflicts → `needs_review`.
 
 ## Background processing
 
-* Action Scheduler hooks in group `wcpm`: `wcpm_process_operation` (chunk of up to 20 items by default; filter `wcpm_operation_chunk_size` can change it within 1–100), `wcpm_campaign_start`, `wcpm_campaign_end`, `wcpm_campaign_catchup` (recurring every 300s), `wcpm_recover` (recurring every 300s).
+* Action Scheduler hooks in group `wcpm`: `wcpm_process_operation` (chunk of up to 20 items by default; filter `wcpm_operation_chunk_size` can change it within 1–100), `wcpm_campaign_start`, `wcpm_campaign_end`, `wcpm_campaign_catchup` (recurring every 300s), `wcpm_recover` (recurring every 300s), `wcpm_cleanup` (recurring daily, retention option).
 * Each chunk claims a lease (120s) and advances a cursor (`id` of last processed item). A per-target MySQL named lock (`GET_LOCK`) serializes overlapping target updates. Stale operations (no valid lease, not updated for 180s) are re-queued by recovery; nothing is executed inline in normal requests.
 * Deactivating the plugin clears its own scheduled hooks; uninstall delete mode clears its own Action Scheduler group.
 
 ## 6. Settings & data policy
 
-Only Administrators (`wcpm_restore_prices`) can change **delete data on uninstall**. Default is `no` (keep data). Enabling `yes` requires explicit confirmation and is clearly described. Regardless of the policy, uninstall removes this plugin's capabilities, and it never touches legacy `osh_*` or sibling `wctbp_*` data.
+Only Administrators (`wcpm_restore_prices`) can change settings: **delete data on uninstall** (default `no` = keep data; enabling `yes` requires explicit confirmation), **maximum percent decrease for non-administrator roles** (default `0` = no cap; applies to shop managers and other roles without the restore capability on bulk pricing and campaign previews) and **retention days** for events and finished operations (default `0` = keep forever; daily cleanup never deletes price history or campaigns). Regardless of the policy, uninstall removes this plugin's capabilities, and it never touches legacy `osh_*` or sibling `wctbp_*` data.
 
 ## 7. Legacy migration wizard (`osh_*` pricing data)
 

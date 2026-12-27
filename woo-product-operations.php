@@ -3,10 +3,10 @@
  * Plugin Name:       WooCommerce Product Operations Manager
  * Plugin URI:        https://github.com/mahditak-coder/woo-product-operations
  * Description:       قیمت‌گذاری گروهی و کمپین‌های زمان‌بندی‌شده محصولات ووکامرس با پیش‌نمایش، تاریخچه، بازگردانی امن و عملیات دسته‌ای قابل ادامه.
- * Version:           1.0.0
- * Requires at least: 7.2
+ * Version:           1.1.1
+ * Requires at least: 6.5
  * Requires PHP:      8.1
- * WC requires at least: 11.3
+ * WC requires at least: 8.5
  * WC tested up to:   11.3
  * Author:            Mahdi Tak
  * License:           GPL-2.0-or-later
@@ -21,7 +21,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('WCPM_VERSION', '1.0.0');
+define('WCPM_VERSION', '1.1.1');
 define('WCPM_DB_VERSION', '1.0.0');
 define('WCPM_FILE', __FILE__);
 define('WCPM_DIR', plugin_dir_path(__FILE__));

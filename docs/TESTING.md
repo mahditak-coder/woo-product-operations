@@ -40,8 +40,9 @@ The integration/stateful bootstraps refuse any DB name not containing `test`, `q
 
 ## Test inventory
 
-* **Unit (18 tests / 154 assertions):** `PricingTest` (10), `ScheduleTest` (4), `CsvTest` (4).
-* **Integration (29 tests / 735 assertions):**
+* **Unit (26 tests / 2,598 assertions):** `PricingTest` (10), `ScheduleTest` (4), `CsvTest` (4), `JalaliTest` (8: known conversions, 1,200-day round-trip, leap-year validation, Persian digits, mixed Gregorian/Jalali parsing, DST-gap rejection, date-only normalization, display formatting).
+* **Integration (34 tests):** `OperationsV11Test` (5): category/filter selection and merged IDs, Jalali campaign preview conversion and invalid-date rejection, percent-decrease cap for shop managers only, one-click operation restore preview → apply, retention cleanup removing old events/finished operations while keeping price history.
+* **Integration (29 tests / 735 assertions in 1.0.0):**
   * `SmokeTest` (1): plugin boots on real WooCommerce, schema/options/caps/hooks present.
   * `PricingFlowTest` (5): bulk plan expansion for simple/variable/variation and skips; invalid sale rules/unchanged prices; chunked apply writes prices and history; stale preview conflict preserves newer price; lease respected and expired lease recovered.
   * `OperationsTest` (3): validation/duplicate collapse, finalize statuses (`completed`/`partial`/`failed`/`needs_review`) and reporting queries, snapshot/error sanitization helpers.
@@ -81,11 +82,40 @@ Run [51730251234](https://github.com/mahditak-coder/woo-product-operations/actio
 | Lint, unit tests and package (PHP 8.3) | PHP 8.3.38, Ubuntu | PASS — lint/PHPCS, unit 18 tests / 154 assertions, POT 444 strings, deterministic build 26 files (106,822 bytes) |
 | WordPress integration and stateful tests | PHP 8.3.38, WordPress 7.2, WooCommerce 11.3.2, MySQL 8.0 | PASS — integration 29 tests / 735 assertions, stateful 7 tests / 275 assertions |
 
+## Version 1.1.1 local verification (2026-12-27)
+
+UI/UX polish round. Same environment as below.
+
+| Check | Result |
+|---|---|
+| `php -l` on all 22 runtime PHP files | PASS |
+| Focused PHPCS (`bin/lint.sh`, 22 runtime PHP files) | PASS, 0 violations |
+| Unit suite | PASS — 26 tests, 2,598 assertions |
+| POT freshness (`composer pot:check`) | PASS — 475 strings |
+| Deterministic build (`bin/build-plugin.sh`) | PASS — `build/woo-product-operations-1.1.1.zip`, 27 runtime files, 117,350 bytes |
+
+Integration, stateful and browser checks were still not executed here. The responsive layout and accessibility changes were not viewed in a real browser; they are code-reviewed only.
+
+## Version 1.1.0 local verification (2026-12-27)
+
+Environment used for this round: statically linked PHP 8.3.14 CLI on Linux, Composer 2.11.4, PHPUnit 10.5.67, no WordPress/WooCommerce runtime and no database.
+
+| Check | Result |
+|---|---|
+| `php -l` (all runtime + test PHP files) | PASS |
+| `node --check assets/admin.js` (via lint) | PASS |
+| Focused PHPCS (`bin/lint.sh`, 22 runtime PHP files) | PASS, 0 violations |
+| Unit suite | PASS — 26 tests, 2,598 assertions |
+| POT freshness (`composer pot:check`) | PASS — 471 strings |
+| Deterministic build (`bin/build-plugin.sh`) | PASS — `build/woo-product-operations-1.1.0.zip`, 27 runtime files, SHA-256 recorded |
+
+**Not executed in this round:** the integration and stateful suites (they need WordPress core + WooCommerce + MySQL, which were not available here), CI workflows, and any real-browser click-through. The 1.0.0 executed results below remain the last recorded full-suite run and are **not** claimed for the 1.1.0 code; CI (.github/workflows/ci.yml) is expected to run the integration/stateful suites on push.
+
 ## Explicit limitations (not falsely claimed as tested)
 
 * **HPOS**: compatibility is declared (`custom_order_tables`) and the plugin does not touch orders, but a real site with HPOS enabled vs disabled was **not separately executed** in this environment; only the default WooCommerce runtime was tested.
 * **PHP/DB matrix**: locally only PHP 8.5.14 + MariaDB 13.1.2 were used. PHP 8.1.34 and 8.3.38 are verified by CI for lint/unit/POT/build; WordPress integration + stateful suites ran on PHP 8.3.38 + MySQL 8.0 (not separately on PHP 8.1 or MariaDB in CI).
-* **Minimum versions**: WordPress 7.2 and WooCommerce 11.3.2 were exercised; older versions below declared minimums were not tested.
+* **Minimum versions**: WordPress 7.2 and WooCommerce 11.3.2 were exercised. The 1.1.0 declared lower bounds (WordPress 6.5 / WooCommerce 8.5) were **not** executed in tests or CI; verify them on a real older-version site before promising them.
 * **Browser/E2E**: no browser automation, visual regression or real click-through test was executed. JS is syntax-checked only; admin behavior is covered by PHPUnit HTML/endpoint assertions including escaping and JS-dependent data attributes/nonces.
 * **Concurrency/load**: lease claim, expired lease recovery, per-target lock contention branch and chunk scheduling are unit/integration tested in a single process with simulated lease states; a multi-process stress/concurrency benchmark and large-scale (100k products) performance test were not executed. Indexes exist for the main query paths, but no EXPLAIN/benchmark was recorded.
 * **Real legacy production data**: migration is tested against synthetic `osh_*` fixtures matching the audited legacy schema, not a production dataset; no real production backup/restore drill was performed by the agent.

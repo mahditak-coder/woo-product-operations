@@ -32,6 +32,7 @@ final class AdminTest extends IntegrationTestCase
             ['wcpm_restore_apply', [Admin_History::class, 'handleRestoreApply'], Admin::CAP_RESTORE],
             ['wcpm_export_history', [Admin_History::class, 'handleExport'], Admin::CAP_PRICING],
             ['wcpm_export_operations', [Admin_Reports::class, 'handleExport'], Admin::CAP_PRICING],
+            ['wcpm_restore_operation', [Admin_Reports::class, 'handleRestoreOperation'], Admin::CAP_RESTORE],
             ['wcpm_save_settings', [Admin_Dashboard::class, 'handleSaveSettings'], Admin::CAP_RESTORE],
             ['wcpm_migration_preflight', [Admin_Dashboard::class, 'handleMigrationPreflight'], Admin::CAP_RESTORE],
             ['wcpm_migration_run', [Admin_Dashboard::class, 'handleMigrationRun'], Admin::CAP_RESTORE],

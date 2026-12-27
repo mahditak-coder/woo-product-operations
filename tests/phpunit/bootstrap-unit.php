@@ -48,3 +48,4 @@ if (!function_exists('wp_strip_all_tags')) {
 require_once $root . '/includes/class-pricing.php';
 require_once $root . '/includes/class-schedule.php';
 require_once $root . '/includes/class-csv.php';
+require_once $root . '/includes/class-jalali.php';

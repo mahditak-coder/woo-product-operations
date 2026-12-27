@@ -49,11 +49,25 @@ final class Admin_Dashboard
         }
         $previous = (string) get_option(Install::DELETE_OPTION, 'no');
         update_option(Install::DELETE_OPTION, $delete, false);
+        $maxPercentRaw = trim(Admin::scalarInput($_POST, 'max_percent_decrease', '0'));
+        $maxPercent = is_numeric($maxPercentRaw) ? (float) $maxPercentRaw : 0.0;
+        $maxPercent = max(0.0, min(100.0, $maxPercent));
+        $maxPercentStored = rtrim(rtrim(number_format($maxPercent, 2, '.', ''), '0'), '.');
+        if ($maxPercentStored === '') {
+            $maxPercentStored = '0';
+        }
+        update_option(Install::OPTION_MAX_PERCENT, $maxPercentStored, false);
+        $retentionRaw = trim(Admin::scalarInput($_POST, 'retention_days', '0'));
+        $retention = is_numeric($retentionRaw) ? (int) $retentionRaw : 0;
+        $retention = max(0, min(3650, $retention));
+        update_option(Install::OPTION_RETENTION_DAYS, (string) $retention, false);
         Events::log('settings_saved', $delete === 'yes'
             ? __('گزینه حذف داده این افزونه در Uninstall فعال شد.', 'woo-product-operations')
             : __('گزینه حذف داده این افزونه در Uninstall غیرفعال شد (حفظ داده پیش‌فرض).', 'woo-product-operations'), [
                 'previous' => $previous,
                 'current' => $delete,
+                'max_percent_decrease' => $maxPercentStored,
+                'retention_days' => $retention,
             ]);
         Admin::flash('success', $delete === 'yes'
             ? __('تنظیمات ذخیره شد: در Uninstall فقط داده‌های همین افزونه (wcpm_*) حذف می‌شوند و داده‌های افزونه قدیمی osh_* هرگز لمس نمی‌شوند.', 'woo-product-operations')
@@ -195,8 +209,8 @@ final class Admin_Dashboard
                 echo '<td>' . esc_html((string) $id) . '</td>';
                 echo '<td>' . esc_html(Operations::typeLabel((string) $operation->type)) . '</td>';
                 echo '<td>' . wp_kses_post(Admin::operationBadge((string) $operation->status)) . '</td>';
-                echo '<td dir="ltr">' . esc_html((string) (int) $operation->processed . ' / ' . (string) (int) $operation->total) . '</td>';
-                echo '<td>' . esc_html((string) (int) $operation->failed) . '</td>';
+                echo '<td><span dir="ltr">' . esc_html((string) (int) $operation->processed . ' / ' . (string) (int) $operation->total) . '</span></td>';
+                echo '<td>' . esc_html(Admin::faDigits((string) (int) $operation->failed)) . '</td>';
                 echo '<td dir="ltr">' . esc_html((string) $operation->created_at) . '</td>';
                 echo '<td><a class="button button-small" href="' . esc_url(admin_url('admin.php?page=wcpm-reports&operation_id=' . $id)) . '">' . esc_html__('مشاهده', 'woo-product-operations') . '</a></td>';
                 echo '</tr>';
@@ -227,8 +241,16 @@ final class Admin_Dashboard
         Admin::nonceField('wcpm_save_settings');
         echo '<p><label><input type="checkbox" name="delete_data_on_uninstall" value="1"' . checked($delete, 'yes', false) . '> ' . esc_html__('در صورت Uninstall، داده‌های همین افزونه (جدول‌ها، Optionها، Transientها و متاهای wcpm_) حذف شوند.', 'woo-product-operations') . '</label></p>';
         echo '<p><label class="wcpm-confirm-line"><input type="checkbox" name="confirm_delete" value="1"> ' . esc_html__('تأیید صریح می‌کنم که حذف داده در Uninstall فعال شود (پیش‌فرض: حفظ کامل داده).', 'woo-product-operations') . '</label></p>';
+        $maxPercent = (string) get_option(Install::OPTION_MAX_PERCENT, '0');
+        $retention = (string) get_option(Install::OPTION_RETENTION_DAYS, '0');
+        echo '<p><label for="wcpm-max-percent"><strong>' . esc_html__('سقف کاهش درصدی برای نقش‌های غیرمدیر (٪؛ ۰ = بدون سقف)', 'woo-product-operations') . '</strong></label><br>';
+        echo '<input type="number" id="wcpm-max-percent" name="max_percent_decrease" min="0" max="100" step="0.01" value="' . esc_attr($maxPercent === '' ? '0' : $maxPercent) . '" class="small-text" dir="ltr"></p>';
+        echo '<p class="wcpm-muted">' . esc_html__('مدیر کل (دارای قابلیت بازگردانی قیمت) همیشه بدون سقف است؛ این محدودیت روی کارکنان با دسترسی قیمت‌گذاری یا کمپین اعمال می‌شود.', 'woo-product-operations') . '</p>';
+        echo '<p><label for="wcpm-retention"><strong>' . esc_html__('نگهداری رویدادها و عملیات پایان‌یافته (روز؛ ۰ = نگهداری همیشگی)', 'woo-product-operations') . '</strong></label><br>';
+        echo '<input type="number" id="wcpm-retention" name="retention_days" min="0" max="3650" step="1" value="' . esc_attr($retention === '' ? '0' : $retention) . '" class="small-text" dir="ltr"></p>';
+        echo '<p class="wcpm-muted">' . esc_html__('پاک‌سازی روزانه به‌صورت خودکار انجام می‌شود. تاریخچه قیمت و کمپین‌ها هرگز خودکار حذف نمی‌شوند.', 'woo-product-operations') . '</p>';
         echo '<p class="wcpm-warning">' . esc_html__('در هر حالت، جدول‌ها/Optionها/متاهای افزونه قدیمی osh_* هرگز توسط این افزونه حذف یا تغییر نمی‌شوند. داده‌های افزونه هم‌خانواده دیگر نیز لمس نمی‌شوند.', 'woo-product-operations') . '</p>';
-        echo '<p><button class="button button-primary" type="submit" data-confirm="' . esc_attr__('تنظیمات سیاست حذف داده ذخیره شود؟', 'woo-product-operations') . '">' . esc_html__('ذخیره تنظیمات', 'woo-product-operations') . '</button></p>';
+        echo '<p><button class="button button-primary" type="submit" data-confirm="' . esc_attr__('تنظیمات ذخیره شود؟', 'woo-product-operations') . '">' . esc_html__('ذخیره تنظیمات', 'woo-product-operations') . '</button></p>';
         echo '</form></section>';
     }
 
@@ -242,7 +264,7 @@ final class Admin_Dashboard
         $tables = is_array($report['tables'] ?? null) ? $report['tables'] : [];
 
         echo '<section class="wcpm-panel" id="wcpm-migration"><h2>' . esc_html__('مهاجرت یک‌باره و فقط‌خواندنی داده قدیمی (osh_*)', 'woo-product-operations') . '</h2>';
-        echo '<p class="wcpm-muted">' . esc_html__('این ویزارد فقط SELECT می‌کند و هیچ ردیف/جدول osh_* را تغییر یا حذف نمی‌کند. تاریخچه قیمت ووکامرس، کمپین‌ها و عملیات گروهی قدیمی با legacy_id یکتا کپی می‌شوند؛ کمپین فعال و عملیات ناتمام قدیمی نیازمند بازبینی و بدون ادامه خودکار منتقل می‌شوند. اجرای مجدد idempotent است.', 'woo-product-operations') . '</p>';
+        echo '<p class="wcpm-muted">' . esc_html__('این بخش فقط داده قدیمی را می‌خواند و هیچ ردیف یا جدول osh_* را تغییر نمی‌دهد و حذف نمی‌کند. تاریخچه قیمت ووکامرس، کمپین‌ها و عملیات گروهی قدیمی یک‌بار کپی می‌شوند؛ کمپین فعال و عملیات ناتمام قدیمی فقط برای بازبینی منتقل می‌شوند و خودکار ادامه نمی‌یابند. اجرای دوباره، داده تکراری نمی‌سازد.', 'woo-product-operations') . '</p>';
         if (!empty($report['legacy_plugin_active'])) {
             echo '<div class="notice notice-error inline"><p>' . esc_html__('افزونه قدیمی OmniSeller Hub فعال است. پیش از هر مهاجرت آن را غیرفعال کنید (نه حذف) تا دو موتور قیمت/کمپین هم‌زمان عمل نکنند.', 'woo-product-operations') . '</p></div>';
         }

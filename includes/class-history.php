@@ -69,6 +69,27 @@ final class History
         return $found !== null;
     }
 
+    /**
+     * Returns history row IDs written by one operation, newest first (used by
+     * the one-click "restore this operation" flow).
+     *
+     * @return array<int, int>
+     */
+    public static function idsForOperation(int $operationId, int $limit = 100): array
+    {
+        global $wpdb;
+        if ($operationId <= 0) {
+            return [];
+        }
+        $limit = max(1, min(500, $limit));
+        $ids = $wpdb->get_col($wpdb->prepare(
+            'SELECT id FROM ' . Plugin::table('price_history') . ' WHERE operation_id = %d ORDER BY id DESC LIMIT %d',
+            $operationId,
+            $limit
+        )) ?: [];
+        return array_values(array_map('intval', $ids));
+    }
+
     public static function find(int $id): ?object
     {
         global $wpdb;
@@ -142,7 +163,7 @@ final class History
             $nameQuery = new \WP_Query([
                 'post_type' => ['product', 'product_variation'],
                 'post_status' => 'any',
-                'posts_per_page' => 100,
+                'posts_per_page' => 300,
                 'fields' => 'ids',
                 's' => $search,
                 'no_found_rows' => true,

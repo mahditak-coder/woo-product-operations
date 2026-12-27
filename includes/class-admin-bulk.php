@@ -29,8 +29,23 @@ final class Admin_Bulk
     public static function handlePreview(): void
     {
         Admin::guardPost(Admin::CAP_PRICING, 'wcpm_preview_bulk');
-        $ids = Admin::collectProductIds($_POST);
-        $plan = Operations::buildBulkPlan($ids, Admin::ruleFromRequest($_POST));
+        $ruleInput = Admin::ruleFromRequest($_POST);
+        $capError = Admin::percentCapError($ruleInput);
+        if ($capError !== null) {
+            Admin::flash('error', $capError);
+            Admin::redirect('wcpm-bulk');
+        }
+        $ids = Admin::collectSelectedIds($_POST);
+        if (count($ids) > Products::MAX_SELECTION) {
+            Admin::flash('error', sprintf(
+                /* translators: 1: selected product count, 2: maximum allowed selection. */
+                __('تعداد محصولات انتخاب‌شده (%1$d) بیش از سقف مجاز (%2$d) است؛ فیلتر را محدودتر کنید یا انتخاب را به چند بخش تقسیم کنید.', 'woo-product-operations'),
+                count($ids),
+                Products::MAX_SELECTION
+            ));
+            Admin::redirect('wcpm-bulk');
+        }
+        $plan = Operations::buildBulkPlan($ids, $ruleInput);
         if (empty($plan['ok'])) {
             Admin::flash('error', (string) ($plan['error'] ?? __('ساخت پیش‌نمایش ناموفق بود.', 'woo-product-operations')));
             Admin::redirect('wcpm-bulk');
@@ -157,8 +172,9 @@ final class Admin_Bulk
         if (!in_array($type, ['all', 'simple', 'variable'], true)) {
             $type = 'all';
         }
+        $cat = isset($_GET['cat']) ? max(0, (int) $_GET['cat']) : 0;
         $paged = isset($_GET['paged']) ? max(1, (int) $_GET['paged']) : 1;
-        $list = Products::listForAdmin(['search' => $search, 'type' => $type], $paged, 20);
+        $list = Products::listForAdmin(['search' => $search, 'type' => $type, 'cat' => $cat], $paged, 20);
 
         echo '<div class="wrap wcpm-wrap">';
         Admin::renderNotices();
@@ -179,6 +195,7 @@ final class Admin_Bulk
         echo '<option value="simple"' . selected($type, 'simple', false) . '>' . esc_html__('ساده', 'woo-product-operations') . '</option>';
         echo '<option value="variable"' . selected($type, 'variable', false) . '>' . esc_html__('متغیر', 'woo-product-operations') . '</option>';
         echo '</select> ';
+        Admin::categoryDropdown($cat);
         submit_button(__('فیلتر', 'woo-product-operations'), 'secondary', '', false);
         echo '</form></section>';
 
@@ -186,8 +203,9 @@ final class Admin_Bulk
         echo '<input type="hidden" name="action" value="wcpm_preview_bulk">';
         Admin::nonceField('wcpm_preview_bulk');
         echo '<h2>' . esc_html__('مرحله ۲: انتخاب و قاعده قیمت‌گذاری', 'woo-product-operations') . '</h2>';
+        Admin::filterSelectionFields($search, $type, $cat);
         Admin::renderQuickSearch([]);
-        Admin::renderProductPicker($list, 'wcpm-bulk', $search, $type);
+        Admin::renderProductPicker($list, 'wcpm-bulk', $search, $type, $cat);
         echo '<h3>' . esc_html__('قاعده قیمت‌گذاری', 'woo-product-operations') . '</h3>';
         Admin::renderRuleFields();
         echo '<p class="wcpm-muted">' . esc_html__('قیمت‌ها با دقت ارز فروشگاه گرد می‌شوند. کاهش/افزایش درصدی روی مقدار فعلی همان فیلد اعمال می‌شود؛ «تنظیم مقدار ثابت» مقدار را جایگزین می‌کند. قیمت فروش باید کمتر از قیمت عادی باشد.', 'woo-product-operations') . '</p>';
@@ -275,8 +293,8 @@ final class Admin_Bulk
             echo '<tr>';
             echo '<td><strong>' . esc_html(Products::label($productId, $variationId)) . '</strong><br><small dir="ltr">#' . esc_html((string) $productId) . ($variationId > 0 ? ' / #' . esc_html((string) $variationId) : '') . '</small></td>';
             echo '<td>' . esc_html(Pricing::fieldLabel($itemField)) . '</td>';
-            echo '<td dir="ltr">' . esc_html($oldValue !== '' ? $oldValue : '—') . '</td>';
-            echo '<td dir="ltr"><strong>' . esc_html($newValue !== '' ? $newValue : '—') . '</strong></td>';
+            echo '<td>' . esc_html(Admin::money($oldValue)) . '</td>';
+            echo '<td><strong>' . esc_html(Admin::money($newValue)) . '</strong></td>';
             echo '<td>' . wp_kses_post(Admin::itemBadge((string) ($item['item_status'] ?? 'pending'))) . '</td>';
             echo '<td><small class="wcpm-error-text">' . esc_html((string) ($item['error'] ?? '')) . '</small></td>';
             echo '</tr>';

@@ -55,8 +55,8 @@ final class Campaigns
         }
         $timezone = wp_timezone();
         $timezoneName = $timezone->getName();
-        $startsUtc = Schedule::toUtc($startLocal, $timezone);
-        $endsUtc = Schedule::toUtc($endLocal, $timezone);
+        $startsUtc = Jalali::parseLocal($startLocal, $timezone);
+        $endsUtc = Jalali::parseLocal($endLocal, $timezone);
         if ($startsUtc === null) {
             return ['ok' => false, 'error' => __('زمان شروع در منطقه زمانی فروشگاه معتبر نیست (ممکن است در بازه تغییر ساعت تابستانی قرار داشته باشد).', 'woo-product-operations')];
         }
@@ -92,6 +92,14 @@ final class Campaigns
         if ($expanded['targets'] === []) {
             return ['ok' => false, 'error' => __('هیچ محصول یا تنوع معتبری برای این کمپین پیدا نشد.', 'woo-product-operations'), 'skipped_selection' => $expanded['skipped']];
         }
+        if (count($expanded['targets']) > Products::MAX_TARGETS) {
+            return ['ok' => false, 'error' => sprintf(
+                /* translators: 1: expanded variation target count, 2: maximum allowed targets. */
+                __('تعداد تنوع‌های این انتخاب (%1$d مورد) از سقف مجاز کمپین (%2$d قلم) بیشتر است؛ انتخاب را به چند بخش تقسیم کنید.', 'woo-product-operations'),
+                count($expanded['targets']),
+                Products::MAX_TARGETS
+            ), 'skipped_selection' => $expanded['skipped']];
+        }
         $decimals = Products::priceDecimals();
         $items = [];
         $conflictMessages = [];
@@ -123,7 +131,8 @@ final class Campaigns
                 $conflictMessages[] = $conflict;
                 continue;
             }
-            $items[] = self::previewItem($productId, $variationId, $rule['field'], $snapshot, $after, 'pending', '');
+            $clampNote = !empty($computed['clamped']) ? __('قیمت پس از محاسبه به صفر محدود شد؛ پیش از اعمال بررسی کنید.', 'woo-product-operations') : '';
+            $items[] = self::previewItem($productId, $variationId, $rule['field'], $snapshot, $after, 'pending', $clampNote);
         }
         $hasConflicts = $conflictMessages !== [];
         $pendingCount = 0;
@@ -142,8 +151,8 @@ final class Campaigns
             'rule' => $rule,
             'starts_at_utc' => $startsUtc,
             'ends_at_utc' => $endsUtc,
-            'starts_at_local' => $startLocal,
-            'ends_at_local' => $endLocal,
+            'starts_at_local' => Schedule::fromUtc($startsUtc, $timezone),
+            'ends_at_local' => Schedule::fromUtc($endsUtc, $timezone),
             'store_timezone' => $timezoneName,
             'items' => $items,
             'skipped_selection' => $expanded['skipped'],
@@ -153,17 +162,20 @@ final class Campaigns
         ];
     }
 
+    /**
+     * Accepts Gregorian (`YYYY-MM-DD HH:MM[:SS]`) or Jalali
+     * (`YYYY/MM/DD HH:MM[:SS]`) local date-times, Persian digits included.
+     */
     private static function normalizeLocalInput($raw): ?string
     {
         if (!is_scalar($raw)) {
             return null;
         }
-        $text = trim((string) $raw);
-        $text = str_replace('T', ' ', $text);
-        if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/', $text)) {
-            $text .= ':00';
+        $text = trim(Jalali::normalizeDigits((string) $raw));
+        if ($text === '') {
+            return null;
         }
-        if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $text)) {
+        if (Jalali::normalizeLocalText($text) === null) {
             return null;
         }
         return $text;
@@ -406,8 +418,14 @@ final class Campaigns
             }
             self::start($id);
         }
+        $campaignItems = Plugin::table('campaign_items');
         $dueEnds = $wpdb->get_results($wpdb->prepare(
-            "SELECT * FROM {$campaigns} WHERE status = 'running' AND ends_at_utc <= %s ORDER BY ends_at_utc ASC, id ASC LIMIT 20",
+            "SELECT c.* FROM {$campaigns} c
+             WHERE c.ends_at_utc <= %s
+               AND (c.status = 'running' OR (c.status = 'needs_review' AND EXISTS (
+                    SELECT 1 FROM {$campaignItems} ci WHERE ci.campaign_id = c.id AND ci.item_status = 'applied'
+               )))
+             ORDER BY c.ends_at_utc ASC, c.id ASC LIMIT 20",
             $now
         )) ?: [];
         foreach ($dueEnds as $campaign) {

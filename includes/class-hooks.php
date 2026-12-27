@@ -25,5 +25,6 @@ final class Hooks
         add_action('wcpm_campaign_end', [Campaigns::class, 'handleEndAction'], 10, 1);
         add_action('wcpm_campaign_catchup', [Campaigns::class, 'catchUp'], 10, 0);
         add_action('wcpm_recover', [Operations::class, 'recover'], 10, 0);
+        add_action('wcpm_cleanup', [Operations::class, 'cleanup'], 10, 0);
     }
 }

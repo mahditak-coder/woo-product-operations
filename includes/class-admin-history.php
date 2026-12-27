@@ -235,14 +235,16 @@ final class Admin_History
             $filters['campaign_id'] = (int) $raw['campaign_id'];
         }
         $timezone = wp_timezone();
-        if ($raw['date_from'] !== '') {
-            $utc = Schedule::toUtc($raw['date_from'] . ' 00:00:00', $timezone);
+        $fromDate = $raw['date_from'] !== '' ? Jalali::normalizeDateInput($raw['date_from']) : null;
+        if ($fromDate !== null) {
+            $utc = Schedule::toUtc($fromDate . ' 00:00:00', $timezone);
             if ($utc !== null) {
                 $filters['date_from'] = $utc;
             }
         }
-        if ($raw['date_to'] !== '') {
-            $utc = Schedule::toUtc($raw['date_to'] . ' 23:59:59', $timezone);
+        $toDate = $raw['date_to'] !== '' ? Jalali::normalizeDateInput($raw['date_to']) : null;
+        if ($toDate !== null) {
+            $utc = Schedule::toUtc($toDate . ' 23:59:59', $timezone);
             if ($utc !== null) {
                 $filters['date_to'] = $utc;
             }
@@ -250,13 +252,13 @@ final class Admin_History
         return $filters;
     }
 
+    /**
+     * A store date is valid when it parses as Gregorian `Y-m-d` or Jalali
+     * `YYYY/MM/DD` (Persian digits accepted).
+     */
     private static function isStoreDate(string $value): bool
     {
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
-            return false;
-        }
-        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value, new \DateTimeZone('UTC'));
-        return $date !== false && $date->format('Y-m-d') === $value;
+        return Jalali::normalizeDateInput($value) !== null;
     }
 
     public static function render(): void
@@ -309,10 +311,10 @@ final class Admin_History
         echo '<input type="number" min="0" id="wcpm-hist-op" name="operation_id" value="' . esc_attr($raw['operation_id']) . '" class="small-text" dir="ltr"> ';
         echo '<label for="wcpm-hist-camp">' . esc_html__('شناسه کمپین', 'woo-product-operations') . '</label> ';
         echo '<input type="number" min="0" id="wcpm-hist-camp" name="campaign_id" value="' . esc_attr($raw['campaign_id']) . '" class="small-text" dir="ltr"> ';
-        echo '<label for="wcpm-hist-from">' . esc_html__('از تاریخ (فروشگاه)', 'woo-product-operations') . '</label> ';
-        echo '<input type="date" id="wcpm-hist-from" name="date_from" value="' . esc_attr($raw['date_from']) . '" dir="ltr"> ';
-        echo '<label for="wcpm-hist-to">' . esc_html__('تا تاریخ (فروشگاه)', 'woo-product-operations') . '</label> ';
-        echo '<input type="date" id="wcpm-hist-to" name="date_to" value="' . esc_attr($raw['date_to']) . '" dir="ltr"> ';
+        echo '<label for="wcpm-hist-from">' . esc_html__('از تاریخ (شمسی ۱۴۰۵/۱۰/۰۶ یا میلادی 2026-12-27)', 'woo-product-operations') . '</label> ';
+        echo '<input type="text" id="wcpm-hist-from" name="date_from" value="' . esc_attr($raw['date_from']) . '" placeholder="1405/10/06" dir="ltr"> ';
+        echo '<label for="wcpm-hist-to">' . esc_html__('تا تاریخ (شمسی یا میلادی)', 'woo-product-operations') . '</label> ';
+        echo '<input type="text" id="wcpm-hist-to" name="date_to" value="' . esc_attr($raw['date_to']) . '" placeholder="1405/10/08" dir="ltr"> ';
         submit_button(__('اعمال فیلتر', 'woo-product-operations'), 'secondary', '', false);
         echo ' <a class="button-link" href="' . esc_url(admin_url('admin.php?page=wcpm-history')) . '">' . esc_html__('حذف فیلترها', 'woo-product-operations') . '</a>';
         echo '</form>';
@@ -328,11 +330,11 @@ final class Admin_History
         echo '</form></section>';
 
         echo '<section class="wcpm-panel"><h2>' . esc_html__('ردیف‌های تاریخچه', 'woo-product-operations') . '</h2>';
-        echo '<p class="wcpm-meta">' . esc_html(sprintf(
+        echo '<p class="wcpm-meta">' . esc_html(Admin::faDigits(sprintf(
             /* translators: %d: total number of matching history rows. */
             __('%d ردیف مطابق فیلتر پیدا شد.', 'woo-product-operations'),
             (int) $result['total']
-        )) . '</p>';
+        ))) . '</p>';
         if ($canRestore) {
             echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
             echo '<input type="hidden" name="action" value="wcpm_restore_preview">';
@@ -369,10 +371,11 @@ final class Admin_History
             $newValue = (string) ($row->new_value ?? '');
             echo '<tr>';
             if ($canRestore) {
-                echo '<th scope="row" class="check-column"><input type="checkbox" name="history_ids[]" data-wcpm-row-check value="' . esc_attr((string) $id) . '"></th>';
+                echo '<th scope="row" class="check-column"><input type="checkbox" name="history_ids[]" data-wcpm-row-check value="' . esc_attr((string) $id) . '" aria-label="' . esc_attr(sprintf(/* translators: %d: history row ID. */ __('انتخاب ردیف #%d', 'woo-product-operations'), $id)) . '"></th>';
             }
             echo '<td>' . esc_html((string) $id) . '</td>';
-            echo '<td dir="ltr">' . esc_html(Schedule::formatForStore((string) $row->changed_at)) . '<br><small>' . esc_html((string) $row->changed_at) . '</small></td>';
+            $jalaliChanged = Jalali::formatUtc((string) $row->changed_at);
+            echo '<td><span dir="ltr">' . esc_html(Schedule::formatForStore((string) $row->changed_at)) . '</span><br><small>' . esc_html__('شمسی:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html(Admin::faDigits($jalaliChanged)) . '</span><br><span dir="ltr">' . esc_html((string) $row->changed_at) . '</span></small></td>';
             echo '<td><strong>' . esc_html(Products::label($productId, $variationId)) . '</strong><br><small dir="ltr">#' . esc_html((string) $productId) . ($variationId > 0 ? ' / #' . esc_html((string) $variationId) : '') . '</small></td>';
             echo '<td>' . esc_html(History::fieldLabel((string) $row->field)) . '</td>';
             echo '<td dir="ltr">' . esc_html($oldValue !== '' ? $oldValue : '—') . '</td>';
@@ -433,8 +436,8 @@ final class Admin_History
             echo '<tr>';
             echo '<td><strong>' . esc_html(Products::label($productId, $variationId)) . '</strong><br><small dir="ltr">#' . esc_html((string) $productId) . ($variationId > 0 ? ' / #' . esc_html((string) $variationId) : '') . '</small></td>';
             echo '<td>' . esc_html(History::fieldLabel($field)) . '</td>';
-            echo '<td dir="ltr">' . esc_html($beforeValue !== '' ? $beforeValue : '—') . '</td>';
-            echo '<td dir="ltr"><strong>' . esc_html($afterValue !== '' ? $afterValue : '—') . '</strong></td>';
+            echo '<td>' . esc_html(Admin::money($beforeValue)) . '</td>';
+            echo '<td><strong>' . esc_html(Admin::money($afterValue)) . '</strong></td>';
             echo '<td>' . wp_kses_post(Admin::itemBadge((string) ($item['item_status'] ?? 'pending'))) . '</td>';
             echo '<td><small class="wcpm-error-text">' . esc_html((string) ($item['error'] ?? '')) . '</small></td>';
             echo '</tr>';

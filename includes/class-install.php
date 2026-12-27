@@ -17,12 +17,15 @@ final class Install
 {
     public const DB_OPTION = 'wcpm_db_version';
     public const DELETE_OPTION = 'wcpm_delete_data_on_uninstall';
+    public const OPTION_RETENTION_DAYS = 'wcpm_retention_days';
+    public const OPTION_MAX_PERCENT = 'wcpm_max_percent_decrease';
     public const SCHEDULED_HOOKS = [
         'wcpm_process_operation',
         'wcpm_campaign_start',
         'wcpm_campaign_end',
         'wcpm_campaign_catchup',
         'wcpm_recover',
+        'wcpm_cleanup',
     ];
 
     public static function activate(): void
@@ -90,6 +93,9 @@ final class Install
         }
         if (!as_has_scheduled_action('wcpm_campaign_catchup', [], 'wcpm')) {
             as_schedule_recurring_action(time() + 60, 300, 'wcpm_campaign_catchup', [], 'wcpm');
+        }
+        if (!as_has_scheduled_action('wcpm_cleanup', [], 'wcpm')) {
+            as_schedule_recurring_action(time() + 120, 86400, 'wcpm_cleanup', [], 'wcpm');
         }
     }
 
@@ -263,6 +269,12 @@ final class Install
     {
         if (get_option(self::DELETE_OPTION, null) === null) {
             add_option(self::DELETE_OPTION, 'no', '', false);
+        }
+        if (get_option(self::OPTION_RETENTION_DAYS, null) === null) {
+            add_option(self::OPTION_RETENTION_DAYS, '0', '', false);
+        }
+        if (get_option(self::OPTION_MAX_PERCENT, null) === null) {
+            add_option(self::OPTION_MAX_PERCENT, '0', '', false);
         }
     }
 }

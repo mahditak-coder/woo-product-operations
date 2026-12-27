@@ -26,6 +26,9 @@ final class Plugin
         }
         self::$booted = true;
 
+        // Schema/default/capability upgrades do not depend on WooCommerce being active.
+        Install::maybeUpgrade();
+
         if (!class_exists('WooCommerce')) {
             add_action('admin_notices', static function (): void {
                 if (current_user_can('activate_plugins')) {
@@ -35,7 +38,6 @@ final class Plugin
             return;
         }
 
-        Install::maybeUpgrade();
         Hooks::register();
         if (self::asAvailable()) {
             Install::ensureRecurringScheduled();

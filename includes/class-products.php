@@ -17,6 +17,7 @@ if (!defined('ABSPATH')) {
 final class Products
 {
     public const MAX_SELECTION = 500;
+    public const MAX_TARGETS = 5000;
 
     public static function priceDecimals(): int
     {
@@ -175,6 +176,7 @@ final class Products
         if (!in_array($type, ['all', 'simple', 'variable'], true)) {
             $type = 'all';
         }
+        $cat = isset($filters['cat']) && is_scalar($filters['cat']) ? max(0, (int) $filters['cat']) : 0;
         $args = [
             'post_type' => 'product',
             'post_status' => 'publish',
@@ -192,14 +194,23 @@ final class Products
                 unset($args['s']);
             }
         }
+        $taxQuery = [];
         if ($type !== 'all') {
-            $args['tax_query'] = [
-                [
-                    'taxonomy' => 'product_type',
-                    'field' => 'slug',
-                    'terms' => [$type],
-                ],
+            $taxQuery[] = [
+                'taxonomy' => 'product_type',
+                'field' => 'slug',
+                'terms' => [$type],
             ];
+        }
+        if ($cat > 0) {
+            $taxQuery[] = [
+                'taxonomy' => 'product_cat',
+                'field' => 'term_id',
+                'terms' => [$cat],
+            ];
+        }
+        if ($taxQuery !== []) {
+            $args['tax_query'] = $taxQuery;
         }
         $query = new \WP_Query($args);
         $items = [];
@@ -215,6 +226,67 @@ final class Products
             'pages' => (int) $query->max_num_pages,
             'page' => $page,
         ];
+    }
+
+    /**
+     * Returns product IDs matching the product-list filters (search, type,
+     * category), newest first, capped at $limit. Used by the "select all
+     * matching filter" option in bulk pricing and campaigns.
+     *
+     * @param array<string, mixed> $filters
+     * @return array<int, int>
+     */
+    public static function idsForFilters(array $filters, int $limit = 501): array
+    {
+        $limit = max(1, min(2000, $limit));
+        $search = isset($filters['search']) && is_scalar($filters['search']) ? sanitize_text_field((string) $filters['search']) : '';
+        $type = isset($filters['type']) && is_scalar($filters['type']) ? (string) $filters['type'] : 'all';
+        if (!in_array($type, ['all', 'simple', 'variable'], true)) {
+            $type = 'all';
+        }
+        $cat = isset($filters['cat']) && is_scalar($filters['cat']) ? max(0, (int) $filters['cat']) : 0;
+        $args = [
+            'post_type' => 'product',
+            'post_status' => 'publish',
+            'posts_per_page' => $limit,
+            'paged' => 1,
+            'orderby' => 'ID',
+            'order' => 'DESC',
+            'fields' => 'ids',
+            'no_found_rows' => true,
+        ];
+        if ($search !== '') {
+            if (preg_match('/^\d+$/', $search)) {
+                $args['post__in'] = [(int) $search];
+            } else {
+                $skuId = function_exists('wc_get_product_id_by_sku') ? (int) wc_get_product_id_by_sku($search) : 0;
+                if ($skuId > 0) {
+                    $args['post__in'] = [$skuId];
+                } else {
+                    $args['s'] = $search;
+                }
+            }
+        }
+        $taxQuery = [];
+        if ($type !== 'all') {
+            $taxQuery[] = [
+                'taxonomy' => 'product_type',
+                'field' => 'slug',
+                'terms' => [$type],
+            ];
+        }
+        if ($cat > 0) {
+            $taxQuery[] = [
+                'taxonomy' => 'product_cat',
+                'field' => 'term_id',
+                'terms' => [$cat],
+            ];
+        }
+        if ($taxQuery !== []) {
+            $args['tax_query'] = $taxQuery;
+        }
+        $query = new \WP_Query($args);
+        return array_values(array_unique(array_map('intval', (array) $query->posts)));
     }
 
     /**

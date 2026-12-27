@@ -29,13 +29,39 @@ final class Admin_Campaigns
     public static function handlePreview(): void
     {
         Admin::guardPost(Admin::CAP_CAMPAIGNS, 'wcpm_preview_campaign');
+        $ruleInput = Admin::ruleFromRequest($_POST);
+        $capError = Admin::percentCapError($ruleInput);
+        if ($capError !== null) {
+            Admin::flash('error', $capError);
+            Admin::redirect('wcpm-campaigns');
+        }
+        $startInput = Admin::scalarInput($_POST, 'starts_at');
+        $startJalali = trim(Admin::scalarInput($_POST, 'starts_at_jalali'));
+        if ($startJalali !== '') {
+            $startInput = $startJalali;
+        }
+        $endInput = Admin::scalarInput($_POST, 'ends_at');
+        $endJalali = trim(Admin::scalarInput($_POST, 'ends_at_jalali'));
+        if ($endJalali !== '') {
+            $endInput = $endJalali;
+        }
+        $ids = Admin::collectSelectedIds($_POST);
+        if (count($ids) > Products::MAX_SELECTION) {
+            Admin::flash('error', sprintf(
+                /* translators: 1: selected product count, 2: maximum allowed selection. */
+                __('تعداد محصولات انتخاب‌شده (%1$d) بیش از سقف مجاز (%2$d) است؛ فیلتر را محدودتر کنید یا انتخاب را به چند بخش تقسیم کنید.', 'woo-product-operations'),
+                count($ids),
+                Products::MAX_SELECTION
+            ));
+            Admin::redirect('wcpm-campaigns');
+        }
         $preview = Campaigns::preview([
             'name' => sanitize_text_field(Admin::scalarInput($_POST, 'name')),
             'description' => sanitize_textarea_field(Admin::scalarInput($_POST, 'description')),
-            'starts_at' => Admin::scalarInput($_POST, 'starts_at'),
-            'ends_at' => Admin::scalarInput($_POST, 'ends_at'),
-            'product_ids' => Admin::collectProductIds($_POST),
-            'rule' => Admin::ruleFromRequest($_POST),
+            'starts_at' => $startInput,
+            'ends_at' => $endInput,
+            'product_ids' => $ids,
+            'rule' => $ruleInput,
         ]);
         if (empty($preview['ok'])) {
             Admin::flash('error', (string) ($preview['error'] ?? __('ساخت پیش‌نمایش کمپین ناموفق بود.', 'woo-product-operations')));
@@ -132,8 +158,9 @@ final class Admin_Campaigns
         if (!in_array($type, ['all', 'simple', 'variable'], true)) {
             $type = 'all';
         }
+        $cat = isset($_GET['cat']) ? max(0, (int) $_GET['cat']) : 0;
         $paged = isset($_GET['paged']) ? max(1, (int) $_GET['paged']) : 1;
-        $list = Products::listForAdmin(['search' => $search, 'type' => $type], $paged, 20);
+        $list = Products::listForAdmin(['search' => $search, 'type' => $type, 'cat' => $cat], $paged, 20);
         $timezone = wp_timezone();
         $timezoneName = $timezone->getName();
         $nowLocal = Schedule::fromUtc(Plugin::nowUtc(), $timezone);
@@ -158,7 +185,9 @@ final class Admin_Campaigns
         echo '<h2>' . esc_html__('فیلتر محصولات برای انتخاب', 'woo-product-operations') . '</h2>';
         echo '<label for="wcpm-camp-s">' . esc_html__('جست‌وجو', 'woo-product-operations') . '</label> ';
         echo '<input type="search" id="wcpm-camp-s" name="s" value="' . esc_attr($search) . '"> ';
-        echo '<select name="type"><option value="all"' . selected($type, 'all', false) . '>' . esc_html__('همه', 'woo-product-operations') . '</option><option value="simple"' . selected($type, 'simple', false) . '>' . esc_html__('ساده', 'woo-product-operations') . '</option><option value="variable"' . selected($type, 'variable', false) . '>' . esc_html__('متغیر', 'woo-product-operations') . '</option></select> ';
+        echo '<label for="wcpm-camp-type">' . esc_html__('نوع', 'woo-product-operations') . '</label> ';
+        echo '<select id="wcpm-camp-type" name="type"><option value="all"' . selected($type, 'all', false) . '>' . esc_html__('همه', 'woo-product-operations') . '</option><option value="simple"' . selected($type, 'simple', false) . '>' . esc_html__('ساده', 'woo-product-operations') . '</option><option value="variable"' . selected($type, 'variable', false) . '>' . esc_html__('متغیر', 'woo-product-operations') . '</option></select> ';
+        Admin::categoryDropdown($cat);
         submit_button(__('اعمال فیلتر', 'woo-product-operations'), 'secondary', '', false);
         echo '</form>';
 
@@ -169,18 +198,24 @@ final class Admin_Campaigns
         echo '<div class="wcpm-form-grid">';
         echo '<p><label for="wcpm-camp-name"><strong>' . esc_html__('نام کمپین', 'woo-product-operations') . '</strong></label><br>';
         echo '<input type="text" id="wcpm-camp-name" name="name" maxlength="190" required class="regular-text"></p>';
-        echo '<p><label for="wcpm-camp-start"><strong>' . esc_html__('شروع (به وقت فروشگاه)', 'woo-product-operations') . '</strong></label><br>';
-        echo '<input type="datetime-local" id="wcpm-camp-start" name="starts_at" step="1" required dir="ltr"></p>';
-        echo '<p><label for="wcpm-camp-end"><strong>' . esc_html__('پایان (به وقت فروشگاه)', 'woo-product-operations') . '</strong></label><br>';
-        echo '<input type="datetime-local" id="wcpm-camp-end" name="ends_at" step="1" required dir="ltr"></p>';
+        echo '<p><label for="wcpm-camp-start"><strong>' . esc_html__('شروع (میلادی، به وقت فروشگاه)', 'woo-product-operations') . '</strong></label><br>';
+        echo '<input type="datetime-local" id="wcpm-camp-start" name="starts_at" step="1" dir="ltr"></p>';
+        echo '<p><label for="wcpm-camp-start-j"><strong>' . esc_html__('یا شروع شمسی (مثال: ۱۴۰۵/۱۰/۰۶ ۲۰:۳۰)', 'woo-product-operations') . '</strong></label><br>';
+        echo '<input type="text" id="wcpm-camp-start-j" name="starts_at_jalali" placeholder="1405/10/06 20:30" class="regular-text" dir="ltr"></p>';
+        echo '<p><label for="wcpm-camp-end"><strong>' . esc_html__('پایان (میلادی، به وقت فروشگاه)', 'woo-product-operations') . '</strong></label><br>';
+        echo '<input type="datetime-local" id="wcpm-camp-end" name="ends_at" step="1" dir="ltr"></p>';
+        echo '<p><label for="wcpm-camp-end-j"><strong>' . esc_html__('یا پایان شمسی (مثال: ۱۴۰۵/۱۰/۰۸ ۲۳:۵۹)', 'woo-product-operations') . '</strong></label><br>';
+        echo '<input type="text" id="wcpm-camp-end-j" name="ends_at_jalali" placeholder="1405/10/08 23:59" class="regular-text" dir="ltr"></p>';
         echo '</div>';
+        echo '<p class="wcpm-muted">' . esc_html__('اگر فیلد شمسی پر شود، تاریخ شمسی جای فیلد میلادی استفاده می‌شود. ارقام فارسی هم پذیرفته می‌شوند.', 'woo-product-operations') . '</p>';
         echo '<p><label for="wcpm-camp-desc"><strong>' . esc_html__('توضیح (اختیاری)', 'woo-product-operations') . '</strong></label><br>';
         echo '<textarea id="wcpm-camp-desc" name="description" rows="2" maxlength="2000" class="large-text"></textarea></p>';
         echo '<h3>' . esc_html__('قاعده قیمت کمپین', 'woo-product-operations') . '</h3>';
         Admin::renderRuleFields();
         echo '<h3>' . esc_html__('محصولات کمپین', 'woo-product-operations') . '</h3>';
+        Admin::filterSelectionFields($search, $type, $cat);
         Admin::renderQuickSearch([]);
-        Admin::renderProductPicker($list, 'wcpm-campaigns', $search, $type);
+        Admin::renderProductPicker($list, 'wcpm-campaigns', $search, $type, $cat);
         echo '<p><button class="button button-primary" type="submit">' . esc_html__('ساخت پیش‌نمایش کمپین (بدون تغییر قیمت)', 'woo-product-operations') . '</button></p>';
         echo '</form>';
 
@@ -229,8 +264,8 @@ final class Admin_Campaigns
             echo '<td><a href="' . esc_url(admin_url('admin.php?page=wcpm-campaigns&view_campaign=' . $id)) . '"><strong>' . esc_html((string) $campaign->name) . '</strong></a>' . ((string) ($campaign->description ?? '') !== '' ? '<br><small>' . esc_html((string) $campaign->description) . '</small>' : '') . '</td>';
             echo '<td>' . wp_kses_post(Admin::campaignBadge($campaignStatus)) . '</td>';
             echo '<td>' . esc_html($rule !== null ? Pricing::ruleSummary($rule) : __('قاعده نامعتبر', 'woo-product-operations')) . '</td>';
-            echo '<td dir="ltr">' . esc_html(Schedule::formatForStore((string) $campaign->starts_at_utc)) . '<br><small>UTC ' . esc_html((string) $campaign->starts_at_utc) . '</small></td>';
-            echo '<td dir="ltr">' . esc_html(Schedule::formatForStore((string) $campaign->ends_at_utc)) . '<br><small>UTC ' . esc_html((string) $campaign->ends_at_utc) . '</small></td>';
+            echo '<td><span dir="ltr">' . esc_html(Schedule::formatForStore((string) $campaign->starts_at_utc)) . '</span><br><small>' . esc_html__('شمسی:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html(Admin::faDigits(Jalali::formatUtc((string) $campaign->starts_at_utc))) . '</span></small></td>';
+            echo '<td><span dir="ltr">' . esc_html(Schedule::formatForStore((string) $campaign->ends_at_utc)) . '</span><br><small>' . esc_html__('شمسی:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html(Admin::faDigits(Jalali::formatUtc((string) $campaign->ends_at_utc))) . '</span></small></td>';
             echo '<td class="wcpm-actions">';
             if (in_array($campaignStatus, Campaigns::ACTIVE_STATUSES, true)) {
                 echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="wcpm-inline-form">';
@@ -276,12 +311,17 @@ final class Admin_Campaigns
             (string) ($preview['store_timezone'] ?? '')
         )) . '</p>';
         echo '<p class="wcpm-meta"><small dir="ltr">UTC: ' . esc_html((string) ($preview['starts_at_utc'] ?? '')) . ' → ' . esc_html((string) ($preview['ends_at_utc'] ?? '')) . '</small></p>';
-        echo '<p>' . esc_html(sprintf(
+        $jalaliStart = Jalali::formatUtc((string) ($preview['starts_at_utc'] ?? ''));
+        $jalaliEnd = Jalali::formatUtc((string) ($preview['ends_at_utc'] ?? ''));
+        if ($jalaliStart !== '' && $jalaliEnd !== '') {
+            echo '<p class="wcpm-meta">' . esc_html__('شمسی:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html(Admin::faDigits($jalaliStart)) . ' ← ' . esc_html(Admin::faDigits($jalaliEnd)) . '</span></p>';
+        }
+        echo '<p>' . esc_html(Admin::faDigits(sprintf(
             /* translators: 1: pending count, 2: skipped count. */
             __('در انتظار اعمال: %1$d · ردشده: %2$d', 'woo-product-operations'),
             $pending,
             (int) ($preview['skipped_count'] ?? 0)
-        )) . '</p>';
+        ))) . '</p>';
         $skippedSelection = is_array($preview['skipped_selection'] ?? null) ? $preview['skipped_selection'] : [];
         if ($skippedSelection !== []) {
             $reasons = [];
@@ -317,8 +357,8 @@ final class Admin_Campaigns
             echo '<tr>';
             echo '<td><strong>' . esc_html(Products::label($productId, $variationId)) . '</strong><br><small dir="ltr">#' . esc_html((string) $productId) . ($variationId > 0 ? ' / #' . esc_html((string) $variationId) : '') . '</small></td>';
             echo '<td>' . esc_html(Pricing::fieldLabel($field)) . '</td>';
-            echo '<td dir="ltr">' . esc_html($oldValue !== '' ? $oldValue : '—') . '</td>';
-            echo '<td dir="ltr"><strong>' . esc_html($newValue !== '' ? $newValue : '—') . '</strong></td>';
+            echo '<td>' . esc_html(Admin::money($oldValue)) . '</td>';
+            echo '<td><strong>' . esc_html(Admin::money($newValue)) . '</strong></td>';
             echo '<td>' . wp_kses_post(Admin::itemBadge((string) ($item['item_status'] ?? 'pending'))) . '</td>';
             echo '<td><small class="wcpm-error-text">' . esc_html((string) ($item['error'] ?? '')) . '</small></td>';
             echo '</tr>';
@@ -373,9 +413,9 @@ final class Admin_Campaigns
             echo '<tr>';
             echo '<td><strong>' . esc_html(Products::label($productId, $variationId)) . '</strong><br><small dir="ltr">#' . esc_html((string) $productId) . ($variationId > 0 ? ' / #' . esc_html((string) $variationId) : '') . '</small></td>';
             echo '<td>' . wp_kses_post(Admin::itemBadge((string) $item->item_status)) . '</td>';
-            echo '<td dir="ltr">' . esc_html((string) ($item->before_regular ?? '—')) . ' / ' . esc_html((string) ($item->before_sale ?? '—')) . '</td>';
-            echo '<td dir="ltr">' . esc_html((string) ($item->after_regular ?? '—')) . ' / ' . esc_html((string) ($item->after_sale ?? '—')) . '</td>';
-            echo '<td dir="ltr"><small>A: ' . esc_html((string) ($item->applied_at ?? '—')) . '<br>R: ' . esc_html((string) ($item->restored_at ?? '—')) . '</small></td>';
+            echo '<td>' . esc_html(Admin::money((string) ($item->before_regular ?? ''))) . ' / ' . esc_html(Admin::money((string) ($item->before_sale ?? ''))) . '</td>';
+            echo '<td>' . esc_html(Admin::money((string) ($item->after_regular ?? ''))) . ' / ' . esc_html(Admin::money((string) ($item->after_sale ?? ''))) . '</td>';
+            echo '<td><small>' . esc_html__('اعمال:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html((string) ($item->applied_at ?? '—')) . '</span><br>' . esc_html__('بازگردانی:', 'woo-product-operations') . ' <span dir="ltr">' . esc_html((string) ($item->restored_at ?? '—')) . '</span></small></td>';
             echo '<td><small class="wcpm-error-text">' . esc_html((string) ($item->error ?? '')) . '</small></td>';
             echo '</tr>';
         }

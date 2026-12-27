@@ -1,13 +1,13 @@
 === WooCommerce Product Operations Manager ===
 Contributors: mahditak-coder
 Tags: woocommerce, pricing, bulk edit, campaigns, price history, scheduled sale
-Requires at least: 7.2
+Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.0.0
+Stable tag: 1.1.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
-WC requires at least: 11.3
+WC requires at least: 8.5
 WC tested up to: 11.3
 
 Previewed bulk price operations, time-scheduled price campaigns, complete price history, conflict-aware restore and reports for WooCommerce products and variations — fully independent from Telegram/Bale or any messaging plugin.
@@ -77,6 +77,18 @@ The plugin performs no order reads or writes at all. It declares WooCommerce cus
 
 == Changelog ==
 
+= 1.1.1 =
+* UI/UX polish: responsive mobile layout (full-width filters, compact cards, horizontal-scroll hint for wide tables), clear Persian labels for apply/restore times, corrected right-to-left ordering of mixed dates and labels, consistent Persian digits in counters, accessible row checkboxes, live status announcements for screen readers, keyboard focus outlines and simpler help texts.
+
+= 1.1.0 =
+* Product selection by category and "select all products matching the current filter" (up to 500 products) in bulk pricing and campaigns.
+* Jalali (Solar Hijri) date-time input for campaigns and Jalali/Gregorian date filters for price history, Persian digits accepted; Jalali time shown in campaign previews and history.
+* Prices in previews, restore preview, product list and operation reports are shown with the store currency, thousand separators and Persian digits.
+* One-click "restore all changes of this operation" from the operation report (still preview-first and conflict-aware).
+* New settings: maximum percent decrease for non-administrator roles and automatic retention cleanup for events and finished operations (price history is never deleted automatically).
+* Lowered minimum requirements to WordPress 6.5 / WooCommerce 8.5 (tested up to WordPress 7.2 / WooCommerce 11.3).
+* Clamping-to-zero now shows an explanatory note; expanded-variation target cap (5,000 items); catch-up also ends needs-review campaigns that still have applied prices; schema upgrades run even when WooCommerce is inactive.
+
 = 1.0.0 =
 * Initial independent release as `woo-product-operations`.
 * Previewed bulk pricing for simple products, variable products and variations with background chunked operations.
@@ -88,6 +100,9 @@ The plugin performs no order reads or writes at all. It declares WooCommerce cus
 * Focused PHPCS ruleset, POT builder, deterministic release ZIP and CI/release workflows.
 
 == Upgrade Notice ==
+
+= 1.1.1 =
+UI/UX and accessibility fixes on top of 1.1.0. Upgrade together with 1.1.0.
 
 = 1.0.0 =
 First independent release. See docs/MIGRATION.md before importing legacy pricing data.

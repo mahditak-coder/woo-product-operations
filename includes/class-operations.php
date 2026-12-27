@@ -53,6 +53,14 @@ final class Operations
         if ($expanded['targets'] === []) {
             return ['ok' => false, 'error' => __('هیچ محصول یا تنوع معتبری برای این عملیات پیدا نشد.', 'woo-product-operations'), 'skipped' => $expanded['skipped']];
         }
+        if (count($expanded['targets']) > Products::MAX_TARGETS) {
+            return ['ok' => false, 'error' => sprintf(
+                /* translators: 1: expanded variation target count, 2: maximum allowed targets. */
+                __('تعداد تنوع‌های این انتخاب (%1$d مورد) از سقف مجاز عملیات (%2$d قلم) بیشتر است؛ انتخاب را به چند بخش تقسیم کنید.', 'woo-product-operations'),
+                count($expanded['targets']),
+                Products::MAX_TARGETS
+            ), 'skipped' => $expanded['skipped']];
+        }
         $decimals = Products::priceDecimals();
         $items = [];
         foreach ($expanded['targets'] as $target) {
@@ -79,7 +87,8 @@ final class Operations
                 $items[] = self::planItem($productId, $variationId, $rule['field'], $snapshot, $after, 'conflict', $conflict);
                 continue;
             }
-            $items[] = self::planItem($productId, $variationId, $rule['field'], $snapshot, $after, 'pending', '');
+            $clampNote = !empty($computed['clamped']) ? __('قیمت پس از محاسبه به صفر محدود شد؛ پیش از اعمال بررسی کنید.', 'woo-product-operations') : '';
+            $items[] = self::planItem($productId, $variationId, $rule['field'], $snapshot, $after, 'pending', $clampNote);
         }
         return ['ok' => true, 'rule' => $rule, 'items' => $items, 'skipped' => $expanded['skipped']];
     }
@@ -984,6 +993,50 @@ final class Operations
             ));
             self::scheduleOperation($id);
             Events::log('operation_recovered', __('عملیات نیمه‌کاره دوباره زمان‌بندی شد.', 'woo-product-operations'), [], $id, null, 'warning');
+        }
+    }
+
+    /**
+     * Retention cleanup (driven by `wcpm_cleanup`): removes old events and
+     * finished operations when `wcpm_retention_days` is greater than zero.
+     * Price history is never deleted automatically.
+     */
+    public static function cleanup(): void
+    {
+        global $wpdb;
+        $days = (int) get_option(Install::OPTION_RETENTION_DAYS, 0);
+        if ($days <= 0) {
+            return;
+        }
+        $days = min($days, 3650);
+        $cutoff = gmdate('Y-m-d H:i:s', time() - ($days * 86400));
+        $events = Plugin::table('events');
+        $operations = Plugin::table('operations');
+        $items = Plugin::table('operation_items');
+        $deletedEvents = (int) $wpdb->query($wpdb->prepare("DELETE FROM {$events} WHERE created_at < %s", $cutoff));
+        $staleIds = $wpdb->get_col($wpdb->prepare(
+            "SELECT id FROM {$operations} WHERE status IN ('completed','partial','failed','canceled','needs_review') AND finished_at IS NOT NULL AND finished_at < %s LIMIT 500",
+            $cutoff
+        )) ?: [];
+        $deletedOps = 0;
+        if ($staleIds !== []) {
+            $ids = array_values(array_map('intval', $staleIds));
+            $placeholders = implode(',', array_fill(0, count($ids), '%d'));
+            $wpdb->query($wpdb->prepare("DELETE FROM {$items} WHERE operation_id IN ({$placeholders})", ...$ids));
+            $deletedOps = (int) $wpdb->query($wpdb->prepare("DELETE FROM {$operations} WHERE id IN ({$placeholders})", ...$ids));
+        }
+        if ($deletedEvents > 0 || $deletedOps > 0) {
+            Events::log(
+                'cleanup_completed',
+                sprintf(
+                    /* translators: 1: deleted event count, 2: deleted operation count, 3: retention days. */
+                    __('پاک‌سازی داده‌های قدیمی انجام شد: %1$d رویداد و %2$d عملیات قدیمی‌تر از %3$d روز حذف شد؛ تاریخچه قیمت حفظ شد.', 'woo-product-operations'),
+                    $deletedEvents,
+                    $deletedOps,
+                    $days
+                ),
+                ['events' => $deletedEvents, 'operations' => $deletedOps, 'days' => $days]
+            );
         }
     }
 
